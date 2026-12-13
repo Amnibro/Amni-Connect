@@ -22,5 +22,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setSessionOccupancy: (n, label) => ipcRenderer.invoke('set-session-occupancy', n, label),
   showWindow: () => ipcRenderer.invoke('show-window'),
   onTrayEndSession: (callback) => ipcRenderer.on('tray-end-session', () => callback()),
-  onTrayBootViewer: (callback) => ipcRenderer.on('tray-boot-viewer', () => callback())
+  onTrayBootViewer: (callback) => ipcRenderer.on('tray-boot-viewer', () => callback()),
+  getNetworkInfo: () => ipcRenderer.invoke('get-network-info'),
+  saveTunnel: (cfg) => ipcRenderer.invoke('save-tunnel', cfg),
+  clearTunnel: () => ipcRenderer.invoke('clear-tunnel'),
+  saveRemoteTurn: (cfg) => ipcRenderer.invoke('save-remote-turn', cfg),
+  openExternal: (url) => ipcRenderer.invoke('open-external', url)
 });

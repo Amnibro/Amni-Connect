@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -131,6 +131,45 @@
         .settings-grid .setting-row { flex-direction: column; align-items: stretch; gap: 4px; }
         .settings-grid .toggle-row { padding: 6px 0; border-bottom: 1px solid #1e293b; }
         .settings-grid .toggle-row:nth-last-child(-n+2) { border-bottom: none; }
+        .pair-hint.ok { color: #86efac; }
+        .remote-banner { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line2, #334155); border-radius: 6px; background: #0f141c; display: flex; flex-direction: column; gap: 8px; }
+        .remote-banner.ready { border-color: color-mix(in srgb, #34D399 42%, var(--line2, #334155)); }
+        .rb-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+        .rb-dot { width: 8px; height: 8px; border-radius: 50%; background: #E8B04B; flex-shrink: 0; }
+        .remote-banner.ready .rb-dot { background: #34D399; }
+        .rb-text { flex: 1; min-width: 0; color: var(--ink); line-height: 1.35; }
+        .rb-actions { display: flex; gap: 6px; }
+        .rb-btn { margin: 0; padding: 7px 10px; font-size: 12px; flex: 1; }
+        .rs-backdrop { position: fixed; inset: 0; background: rgba(11, 13, 16, 0.84); z-index: 900; display: none; align-items: center; justify-content: center; padding: 18px; }
+        .rs-backdrop.open { display: flex; }
+        .rs-modal { width: 100%; max-width: 680px; max-height: 88vh; background: var(--surface); border: 1px solid var(--line2, #334155); border-radius: 6px; display: flex; flex-direction: column; overflow: hidden; }
+        .rs-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); background: #0d0f12; }
+        .rs-head h3 { margin: 0; font-size: 14px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
+        .rs-close { width: auto; margin: 0; padding: 5px 11px; font-size: 14px; }
+        .rs-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: #0b0d10; font: 600 11px/1.2 ui-monospace, Consolas, monospace; }
+        .rs-chip { padding: 4px 8px; border-radius: 3px; border: 1px solid var(--line2, #334155); color: var(--mut); background: #111418; }
+        .rs-chip.ok { color: #34D399; border-color: color-mix(in srgb, #34D399 40%, var(--line2, #334155)); }
+        .rs-chip.warn { color: #E8B04B; border-color: color-mix(in srgb, #E8B04B 40%, var(--line2, #334155)); }
+        .rs-tabs { display: flex; gap: 4px; padding: 12px 18px 0; border-bottom: 1px solid var(--line); background: #0d0f12; }
+        .rs-tab { width: auto; margin: 0; padding: 9px 12px; font-size: 12px; background: transparent; color: var(--mut); border-radius: 4px 4px 0 0; border: 1px solid transparent; border-bottom: none; }
+        .rs-tab:hover { background: #161a20; color: var(--ink); }
+        .rs-tab.active { background: var(--surface); color: var(--ink); border-color: var(--line2, #334155); box-shadow: inset 0 2px 0 #34D399; }
+        .rs-body { padding: 16px 18px 18px; overflow-y: auto; flex: 1; font-size: 13px; line-height: 1.55; }
+        .rs-pane { display: none; }
+        .rs-pane.active { display: block; }
+        .rs-lead { margin: 0 0 12px; color: var(--mut); }
+        .rs-box { padding: 12px 14px; border: 1px solid var(--line2, #334155); border-radius: 4px; background: #0d0f12; margin-bottom: 12px; }
+        .rs-box.ok { border-color: color-mix(in srgb, #34D399 45%, var(--line2, #334155)); }
+        .rs-box.warn { border-color: color-mix(in srgb, #E8B04B 45%, var(--line2, #334155)); }
+        .rs-steps { margin: 0 0 12px; padding-left: 20px; color: var(--ink); }
+        .rs-steps li { margin-bottom: 6px; }
+        .rs-code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: #0b0d10; padding: 2px 6px; border: 1px solid var(--line); border-radius: 3px; color: #E2BC7C; }
+        .rs-form label { display: block; font-size: 11px; color: var(--mut); text-transform: uppercase; letter-spacing: .08em; margin: 8px 0 4px; }
+        .rs-check { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; font-size: 12.5px; color: var(--ink); cursor: pointer; }
+        .rs-check input { width: auto; margin: 0; accent-color: #34D399; }
+        .rs-msg { font-size: 12px; margin-top: 6px; min-height: 16px; color: var(--mut); }
+        .rs-msg.ok { color: #86efac; }
+        .rs-msg.err { color: #fda4af; }
     </style>
     <link rel="stylesheet" href="ui/brand/amni-scient.css">
 </head>
@@ -149,6 +188,13 @@
                     <button class="seg-btn" data-mode="join" onclick="setMode('join')">&#128279; Join</button>
                 </div>
                 <div id="hostMode">
+                    <div class="remote-banner" id="hostRemoteBanner">
+                        <div class="rb-row"><span class="rb-dot" id="rbDot"></span><span class="rb-text" id="rbText">Checking network…</span></div>
+                        <div class="rb-actions">
+                            <button type="button" class="success rb-btn" id="rbUseTs" style="display:none" onclick="useDetectedTailscale()">Use Tailscale</button>
+                            <button type="button" class="info rb-btn" onclick="openRemoteGuide()">Off-LAN Setup</button>
+                        </div>
+                    </div>
                     <input type="text" id="customRoomCode" placeholder="Optional: Persistent Room Code" style="text-transform:uppercase">
                     <select id="monitorSelect" style="display:none"></select>
                     <div class="mon-head"><span>Screen to share</span><button type="button" class="mon-refresh" id="monRefresh" onclick="loadSources(true)">&#8635; Refresh</button></div>
@@ -156,8 +202,11 @@
                     <button onclick="userClickedHost=true; createAndHost()">&#128640; Start Hosting (Share Screen)</button>
                 </div>
                 <div id="viewerMode" style="display:none;">
+                    <input type="text" id="joinHostInput" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Host IP, Tailscale 100.x IP, or https:// URL">
                     <input type="text" id="roomCodeInput" placeholder="Enter Room Code" maxlength="32" style="text-transform:uppercase">
                     <button onclick="joinSession()">&#128279; Join Remote Session</button>
+                    <div class="pair-hint" id="joinHostHint">Same Wi-Fi: enter host LAN IP. Away from home: enter your Tailscale 100.x IP, tunnel URL, or paste a full invite link.</div>
+                    <div id="joinAuthBox" style="display:none;margin-top:8px"><button type="button" class="info" id="joinOpenBrowserBtn" onclick="openJoinInBrowser()">Open in Browser for Passkey</button></div>
                 </div>
                 <div id="activeSession" style="display:none;">
                     <div class="room-code" id="displayCode">———</div>
@@ -174,12 +223,16 @@
                                 <button class="success" onclick="copyCode()">&#128203; Code</button>
                                 <button class="info" onclick="copyLink()">&#128279; Link</button>
                             </div>
+                            <div class="btn-row" style="margin-top:4px">
+                                <button type="button" class="success" id="pairUseTsBtn" style="display:none" onclick="useDetectedTailscale()">Use Tailscale</button>
+                                <button type="button" class="muted" onclick="openRemoteGuide()">Off-LAN Setup</button>
+                            </div>
                         </div>
                     </div>
                     <div class="pair-addr" id="remotePanel" style="display:none">
-                        <label>Remote access</label>
+                        <label>Remote access (Cloudflare Tunnel)</label>
                         <div class="pair-hint" id="tunnelHint">tunnel: checking…</div>
-                        <div class="remote-grid">
+                        <div class="remote-grid" id="enrollGrid">
                             <div>
                                 <button class="info" type="button" onclick="enrollDevice()">&#128273; Enroll a device</button>
                                 <div class="pair-hint" id="enrollHint"></div>
@@ -187,6 +240,7 @@
                             </div>
                             <img id="enrollQr" alt="Scan to enroll" style="display:none">
                         </div>
+                        <div id="tunnelNoPasskeyBox" style="display:none;margin-top:6px"><button type="button" class="info" onclick="openRemoteGuide('tunnel')">Manage Tunnel &amp; Passkey Gate</button></div>
                     </div>
                     <div id="sessionPeople" class="session-people">
                         <div class="session-row">
@@ -274,14 +328,119 @@
         </div>
     </div>
 
+    <div class="rs-backdrop" id="remoteModal" onclick="event.target===this&&closeRemoteGuide()">
+        <div class="rs-modal" role="dialog" aria-modal="true" aria-labelledby="rsTitle">
+            <div class="rs-head">
+                <h3 id="rsTitle">Set Up Your Own Off-LAN Remote Access</h3>
+                <button type="button" class="muted rs-close" onclick="closeRemoteGuide()">&times;</button>
+            </div>
+            <div class="rs-chips" id="rsChips">
+                <span class="rs-chip" id="rsChipLan">LAN: …</span>
+                <span class="rs-chip" id="rsChipTs">Tailscale: checking…</span>
+                <span class="rs-chip" id="rsChipTun">Tunnel: off</span>
+                <span class="rs-chip" id="rsChipTurn">TURN: STUN only</span>
+            </div>
+            <div class="rs-tabs">
+                <button type="button" class="rs-tab active" data-tab="tailscale" onclick="switchRemoteTab('tailscale')">1. Tailscale (Easiest)</button>
+                <button type="button" class="rs-tab" data-tab="tunnel" onclick="switchRemoteTab('tunnel')">2. Cloudflare Tunnel</button>
+                <button type="button" class="rs-tab" data-tab="forward" onclick="switchRemoteTab('forward')">3. Port Forward &amp; TURN</button>
+            </div>
+            <div class="rs-body">
+                <div class="rs-pane active" id="rsPaneTailscale">
+                    <p class="rs-lead">Best self-hosted option for reaching your own PC from away. Tailscale creates a private WireGuard mesh between your devices — no router port forwarding, no public exposure, no TURN server needed, and works on cellular networks.</p>
+                    <div class="rs-box" id="rsTsStatus">Checking for Tailscale…</div>
+                    <ol class="rs-steps">
+                        <li>Install Tailscale on <strong>this PC</strong> and on your <strong>phone or remote laptop</strong>, then sign into the same Tailscale account on both.</li>
+                        <li>Click <strong>Re-detect Tailscale</strong> below (or copy your PC's <span class="rs-code">100.x.y.z</span> IP from the Tailscale tray icon).</li>
+                        <li>Click <strong>Use Tailscale Address</strong> — Amni-Connect updates your QR code and invite link automatically. Start hosting and scan or open the link from anywhere.</li>
+                    </ol>
+                    <div class="rs-form">
+                        <label for="rsTsManual">Tailscale IP (100.x.y.z) or MagicDNS hostname</label>
+                        <div class="pair-row">
+                            <input type="text" id="rsTsManual" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="100.x.y.z">
+                            <button type="button" class="success" style="width:auto;margin:0;padding:0 14px" onclick="applyTsManual()">Use Address</button>
+                        </div>
+                    </div>
+                    <div class="btn-row" style="margin-top:10px">
+                        <button type="button" class="info" onclick="openExt('https://tailscale.com/download')">Download Tailscale</button>
+                        <button type="button" class="muted" onclick="refreshNetworkInfo(true)">&#8635; Re-detect Tailscale</button>
+                    </div>
+                    <div class="rs-msg" id="rsTsMsg"></div>
+                </div>
+                <div class="rs-pane" id="rsPaneTunnel">
+                    <p class="rs-lead">Reach this PC from any browser on your own domain over HTTPS — zero open router ports, no VPN client needed on the viewer. Amni-Connect starts <span class="rs-code">cloudflared</span> automatically using your tunnel token.</p>
+                    <div class="rs-box" id="rsTunStatus">Checking cloudflared…</div>
+                    <ol class="rs-steps">
+                        <li>Install <span class="rs-code">cloudflared</span> on this PC if not already detected above.</li>
+                        <li>Open <strong>Cloudflare Zero Trust</strong> &rarr; Networks &rarr; Tunnels &rarr; Create a Tunnel (Cloudflared), then add a <strong>Public Hostname</strong> (e.g. <span class="rs-code">rd.yourdomain.com</span>) pointing to Service <span class="rs-code">HTTP</span> &rarr; <span class="rs-code">localhost:3389</span>.</li>
+                        <li>Copy the tunnel token (<span class="rs-code">eyJ…</span>) from Cloudflare's install snippet and paste your hostname + token below.</li>
+                        <li>Enable the <strong>device passkey</strong> gate (recommended for public URLs), save, then enroll your phone via QR in the host window.</li>
+                    </ol>
+                    <div class="rs-form">
+                        <label for="rsTunHost">Your Public Hostname</label>
+                        <input type="text" id="rsTunHost" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="rd.yourdomain.com">
+                        <label for="rsTunToken">Cloudflare Tunnel Token</label>
+                        <input type="password" id="rsTunToken" spellcheck="false" autocomplete="off" placeholder="eyJ... (stored locally with 0600 permissions)">
+                        <label class="rs-check"><input type="checkbox" id="rsTunPasskey" checked> Require enrolled device passkey for remote viewers (recommended)</label>
+                    </div>
+                    <div class="btn-row">
+                        <button type="button" class="success" onclick="saveTunnelForm()">Save &amp; Start Tunnel</button>
+                        <button type="button" class="danger" id="rsTunClearBtn" onclick="removeTunnelForm()">Remove Tunnel</button>
+                    </div>
+                    <div class="btn-row" style="margin-top:4px">
+                        <button type="button" class="info" onclick="openExt('https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/')">Download cloudflared</button>
+                        <button type="button" class="muted" onclick="openExt('https://one.dash.cloudflare.com/')">Open Cloudflare Zero Trust</button>
+                    </div>
+                    <div class="rs-msg" id="rsTunMsg"></div>
+                </div>
+                <div class="rs-pane" id="rsPaneForward">
+                    <p class="rs-lead">Direct router port forwarding with your public IP or DDNS hostname (DuckDNS, No-IP, etc.).</p>
+                    <div class="rs-box warn"><strong>Windows port 3389 warning:</strong> Port <span class="rs-code">3389</span> is also Windows Remote Desktop's default port and is heavily scanned online. If Windows RDP is enabled, disable RDP or forward an external port like <span class="rs-code">34389</span> &rarr; internal <span class="rs-code" id="rsLanPort">192.168.x.x:3389</span>, then enter <span class="rs-code">your-ddns.org:34389</span> as the Pairing address. Always use a long custom room code (10+ characters).</div>
+                    <ol class="rs-steps">
+                        <li>Set a static DHCP lease on your router for this PC (<span class="rs-code" id="rsLanIpStep">detecting…</span>).</li>
+                        <li>Forward external TCP port (e.g. <span class="rs-code">34389</span> or <span class="rs-code">3389</span>) to <span class="rs-code" id="rsLanTargetStep">this PC:3389</span>.</li>
+                        <li>Allow inbound TCP <span class="rs-code" id="rsPortStep">3389</span> in your OS firewall (Windows Defender Firewall or <span class="rs-code">ufw allow 3389/tcp</span>).</li>
+                        <li>Enter your DDNS hostname or public IP (with <span class="rs-code">:port</span> if remapped) below and click <strong>Use Address</strong>.</li>
+                    </ol>
+                    <div class="rs-form">
+                        <label for="rsFwdManual">Public IP or DDNS Pairing Address</label>
+                        <div class="pair-row">
+                            <input type="text" id="rsFwdManual" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="home.duckdns.org:34389">
+                            <button type="button" class="success" style="width:auto;margin:0;padding:0 14px" onclick="applyFwdManual()">Use Address</button>
+                        </div>
+                    </div>
+                    <div class="rs-box" style="margin-top:12px">
+                        <strong>Optional: Self-Hosted TURN Relay (Strict Cellular NAT)</strong>
+                        <p class="rs-lead" style="margin:6px 0 8px;font-size:12px">If signaling connects off-LAN (or over Cloudflare Tunnel) but video stays black on cellular data, run your own <span class="rs-code">coturn</span> server and save its URL + shared secret here (or set <span class="rs-code">AMNI_CHAT_TURN_URL</span> / <span class="rs-code">AMNI_CHAT_TURN_SECRET</span>).</p>
+                        <div class="rs-form">
+                            <label for="rsTurnUrl">TURN Server URL</label>
+                            <input type="text" id="rsTurnUrl" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="turn:turn.yourdomain.com:3478">
+                            <label for="rsTurnSecret">TURN Shared Secret (HMAC-SHA1)</label>
+                            <input type="password" id="rsTurnSecret" spellcheck="false" autocomplete="off" placeholder="coturn static-auth-secret">
+                        </div>
+                        <div class="btn-row">
+                            <button type="button" class="info" onclick="saveTurnForm()">Save TURN</button>
+                            <button type="button" class="muted" onclick="clearTurnForm()">Clear TURN</button>
+                        </div>
+                        <div class="rs-msg" id="rsTurnMsg"></div>
+                    </div>
+                    <div class="btn-row">
+                        <button type="button" class="muted" onclick="openExt('https://github.com/Amnibro/Amni-Connect/blob/main/docs/REMOTE_SETUP.md')">Open Full Remote Setup Docs</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="node_modules/socket.io-client/dist/socket.io.min.js"></script>
     <script>
         const SIGNALING_URL = 'http://localhost:3389';
+        let activeSignalUrl = SIGNALING_URL;
         let ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
         let iceHasTurn = false;
-        async function loadIce() {
+        async function loadIce(base) {
             try {
-                const r = await fetch(SIGNALING_URL + '/ice-servers', { cache: 'no-store' });
+                const r = await fetch((base || activeSignalUrl || SIGNALING_URL) + '/ice-servers', { cache: 'no-store' });
                 const j = await r.json();
                 if (Array.isArray(j.iceServers) && j.iceServers.length) { ICE_SERVERS = j.iceServers; iceHasTurn = !!j.turn; log(j.turn ? 'TURN relay available for off-network viewers' : 'No TURN relay configured (STUN only)'); }
             } catch (e) {}
@@ -662,10 +821,12 @@
             log(inputLocked ? 'Viewer input locked' : 'Viewer input unlocked');
         }
 
-        function initSocket() {
-            socket = io(SIGNALING_URL, { transports: ['websocket','polling'] });
+        function initSocket(targetUrl) {
+            if (socket) { try { socket._roomPulse && clearInterval(socket._roomPulse); socket.disconnect(); } catch (_) {} }
+            activeSignalUrl = targetUrl || SIGNALING_URL;
+            socket = io(activeSignalUrl, { transports: ['websocket','polling'] });
             socket.on('connect', () => {
-                log('Signaling server connected', 'success');
+                log('Signaling server connected' + (activeSignalUrl !== SIGNALING_URL ? ' (' + activeSignalUrl + ')' : ''), 'success');
                 loadIce();
                 paintHostChips();
                 if (isHost && roomId) { socket.emit('create-room', roomId); log(`Reclaimed room ${roomId} after reconnect`, 'success'); }
@@ -675,7 +836,13 @@
                 if (isHost && roomId && socket.connected) socket.emit('create-room', roomId);
               }, 10000);
             }
-            socket.on('connect_error', () => log('Cannot reach signaling server — is it running?', 'error'));
+            socket.on('connect_error', () => log('Cannot reach signaling server (' + activeSignalUrl + ') — check address, firewall, or tunnel', 'error'));
+            socket.on('auth-required', () => {
+                if (isHost) return;
+                log('Remote host requires a device passkey — open in your browser to unlock', 'error');
+                const box = document.getElementById('joinAuthBox');
+                box && (box.style.display = '');
+            });
             socket.on('disconnect', () => paintHostChips());
             socket.on('offer', async ({ offer }) => {
                 if (!pc) createPC();
@@ -1227,11 +1394,33 @@
             });
         }
 
+        const JOIN_HOST_KEY = 'amni-join-host';
+        let lastJoinTarget = { origin: SIGNALING_URL, code: '' };
+        function applyPastedJoinUrl(raw) {
+            const v = String(raw || '').trim();
+            if (!/^https?:\/\/.+\?.+/i.test(v)) return false;
+            try {
+                const u = new URL(v), c = u.searchParams.get('code');
+                const h = document.getElementById('joinHostInput'), ci = document.getElementById('roomCodeInput');
+                if (h) h.value = u.origin;
+                if (c && ci) ci.value = c.toUpperCase();
+                return true;
+            } catch (_) { return false; }
+        }
         async function joinSession() {
-            const code = document.getElementById('roomCodeInput').value.trim().toUpperCase();
+            const hostEl = document.getElementById('joinHostInput'), codeEl = document.getElementById('roomCodeInput');
+            if (hostEl) applyPastedJoinUrl(hostEl.value);
+            const rawHost = ((hostEl && hostEl.value) || '').trim();
+            const code = ((codeEl && codeEl.value) || '').trim().toUpperCase().replace(/\s+/g, '-').replace(/[^A-Z0-9-]/g, '');
             if (code.length < 4) return log('Room code must be at least 4 characters', 'error');
-            initSocket();
+            const origin = rawHost ? (() => { const t = parsePairTargetOf(rawHost); return `${t.proto}://${t.authority}`; })() : SIGNALING_URL;
+            rawHost && localStorage.setItem(JOIN_HOST_KEY, rawHost);
+            lastJoinTarget = { origin, code };
+            const authBox = document.getElementById('joinAuthBox');
+            authBox && (authBox.style.display = 'none');
+            initSocket(origin);
             isHost = false;
+            log('Connecting to ' + origin + ' (room ' + code + ')…');
             socket.emit('join-room', code);
             socket.once('room-joined', (id) => {
                 roomId = id;
@@ -1240,6 +1429,8 @@
                 document.getElementById('viewerMode').style.display = 'none';
                 document.getElementById('displayCode').textContent = roomId;
                 document.getElementById('modeSwitch').style.display = 'none';
+                const pg = document.querySelector('#activeSession .pair-grid');
+                if (pg) pg.style.display = 'none';
                 ['resolutionSelect','fpsSelect','audioToggle','autoBitrateToggle','qualitySlider'].forEach(i => { const el = document.getElementById(i); if (el) el.disabled = true; });
                 document.getElementById('autoHint').classList.remove('on');
                 setStatus('Connected \u2022 E2EE', '#22c55e');
@@ -1248,6 +1439,10 @@
             });
             socket.once('error', (msg) => log(msg, 'error'));
         }
+        function openJoinInBrowser() {
+            const url = `${lastJoinTarget.origin}/viewer?code=${encodeURIComponent(lastJoinTarget.code)}`;
+            /^https:\/\//i.test(url) ? openExt(url) : (navigator.clipboard.writeText(url), log('Copied viewer link: ' + url));
+        }
 
         function copyCode() { navigator.clipboard.writeText(roomId); log('Room code copied'); }
 
@@ -1255,6 +1450,7 @@
         // address, so neither could ever work off the network. The address is now yours to
         // set: LAN IP, Tailscale IP, DDNS name, or a full https:// origin behind a proxy.
         let detectedIp = '';
+        let netInfo = { lanIp: 'localhost', tailscaleIp: '', port: 3389, platform: '', userDataDir: '', tunnel: { hostname: '', hasToken: false, requirePasskey: false, state: 'idle', message: '', cloudflaredFound: false }, turn: { configured: false, url: '', fromEnv: false } };
         const PAIR_KEY = 'amni-pair-host';
 
         // Accepts "1.2.3.4", "host:34389", "https://rd.example.com". Port defaults to 3389
@@ -1266,10 +1462,10 @@
         }
         function parsePairTargetOf(value) {
             let raw = (value || '').trim() || detectedIp || 'localhost';
-            raw = raw.replace(/\/+$/, '');
             let proto = 'http';
             const m = raw.match(/^(https?):\/\/(.+)$/i);
             if (m) { proto = m[1].toLowerCase(); raw = m[2]; }
+            raw = raw.replace(/\/.*$/, '');
             const pm = raw.match(/^(.+):(\d{1,5})$/);
             let host = raw, port = '';
             if (pm) { host = pm[1]; port = pm[2]; }
@@ -1280,6 +1476,9 @@
         function isPrivateAddr(h) {
             return /^(localhost$|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(h);
         }
+        function isTailscaleAddr(h) {
+            return /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(String(h || '')) || /\.ts\.net$/i.test(String(h || ''));
+        }
 
         async function pairUrl() {
             const t = parsePairTarget();
@@ -1289,7 +1488,7 @@
         async function paintPairQr() {
             const img = document.getElementById('pairQr');
             const hint = document.getElementById('pairHint');
-            if (!img || !roomId) return;
+            if (!img || !roomId) { paintRemoteBanner(); return; }
             let url = '';
             try {
                 url = await pairUrl();
@@ -1298,11 +1497,14 @@
                 img.style.display = 'block';
             } catch (e) { img.style.display = 'none'; }
             if (hint) {
-                const priv = isPrivateAddr(parsePairTarget().host);
-                hint.textContent = (priv ? 'LAN only \u2022 ' : '') + url;
+                const t = parsePairTarget(), priv = isPrivateAddr(t.host), ts = isTailscaleAddr(t.host);
+                const prefix = priv ? 'LAN only (same Wi-Fi) \u2022 ' : ts ? 'Tailscale (off-LAN) \u2022 ' : 'Remote \u2022 ';
+                hint.textContent = prefix + url;
                 hint.classList.toggle('warn', priv);
-                hint.title = priv ? 'Private address. This link only works on your own network.' : '';
+                hint.classList.toggle('ok', !priv);
+                hint.title = priv ? 'Private LAN address. Open Off-LAN Setup for Tailscale, Cloudflare Tunnel, or port forwarding.' : 'Off-LAN address ready';
             }
+            paintRemoteBanner();
         }
 
         function setPairHost(v, persist) {
@@ -1337,26 +1539,186 @@
         }
         async function paintRemotePanel() {
             const s = await authStatus();
-            const panel = document.getElementById('remotePanel'), hint = document.getElementById('tunnelHint');
+            const panel = document.getElementById('remotePanel'), hint = document.getElementById('tunnelHint'), grid = document.getElementById('enrollGrid'), noPk = document.getElementById('tunnelNoPasskeyBox');
             if (!panel) return;
-            panel.style.display = (s.enabled && s.required) ? '' : 'none';
-            if (!s.enabled || !s.required) return;
+            panel.style.display = s.enabled ? '' : 'none';
+            if (!s.enabled) return;
             tunnelHost = s.hostname;
-            hint.textContent = `https://${s.hostname} · ${s.devices} device${s.devices === 1 ? '' : 's'} enrolled`;
-            paintDevices();
+            hint.textContent = s.required ? `https://${s.hostname} \u00b7 ${s.devices} device${s.devices === 1 ? '' : 's'} enrolled` : `https://${s.hostname} \u00b7 room code access (passkey gate off)`;
+            if (grid) grid.style.display = s.required ? '' : 'none';
+            if (noPk) noPk.style.display = s.required ? 'none' : '';
+            s.required && paintDevices();
         }
-        (async function initPairHost() {
-            try { detectedIp = await window.electronAPI.getLocalIp(); } catch (_) { detectedIp = 'localhost'; }
-            const s = await authStatus();
-            if (s.enabled && s.hostname) detectedIp = 'https://' + s.hostname;
-            paintRemotePanel();
-            const el = document.getElementById('pairHost');
+        function openExt(url) { window.electronAPI?.openExternal ? window.electronAPI.openExternal(url) : window.open(url, '_blank', 'noopener'); }
+        function setRsMsg(id, text, cls) {
+            const el = document.getElementById(id);
             if (!el) return;
+            el.textContent = text || '';
+            el.className = 'rs-msg' + (cls ? ' ' + cls : '');
+        }
+        function paintRemoteBanner() {
+            const banner = document.getElementById('hostRemoteBanner'), text = document.getElementById('rbText'), btnTs = document.getElementById('rbUseTs'), activeTs = document.getElementById('pairUseTsBtn');
+            const cur = parsePairTarget(), priv = isPrivateAddr(cur.host), ts = isTailscaleAddr(cur.host);
+            const hasTs = !!netInfo.tailscaleIp, hasTun = !!(netInfo.tunnel && netInfo.tunnel.hostname);
+            const ready = !priv || hasTun;
+            if (banner) banner.classList.toggle('ready', ready);
+            if (text) {
+                text.textContent = hasTun ? `Off-LAN ready: https://${netInfo.tunnel.hostname}`
+                    : ts ? `Off-LAN ready (Tailscale): ${cur.host}`
+                    : !priv ? `Off-LAN address: ${cur.proto}://${cur.authority}`
+                    : hasTs ? `LAN only (${netInfo.lanIp}) \u2022 Tailscale detected (${netInfo.tailscaleIp})`
+                    : `LAN only (${netInfo.lanIp}) \u2014 open Off-LAN Setup to connect away from home`;
+            }
+            const showTsBtn = hasTs && !ts && !hasTun;
+            if (btnTs) { btnTs.style.display = showTsBtn ? '' : 'none'; btnTs.textContent = hasTs ? 'Use Tailscale (' + netInfo.tailscaleIp + ')' : 'Use Tailscale'; }
+            if (activeTs) activeTs.style.display = showTsBtn ? '' : 'none';
+        }
+        function paintRemoteModal() {
+            const lan = netInfo.lanIp || 'localhost', ts = netInfo.tailscaleIp || '', port = netInfo.port || 3389, tun = netInfo.tunnel || {}, turn = netInfo.turn || {};
+            const setChip = (id, label, cls) => { const e = document.getElementById(id); if (e) { e.textContent = label; e.className = 'rs-chip' + (cls ? ' ' + cls : ''); } };
+            setChip('rsChipLan', 'LAN: ' + lan + ':' + port, '');
+            setChip('rsChipTs', ts ? 'Tailscale: ' + ts : 'Tailscale: not found', ts ? 'ok' : 'warn');
+            setChip('rsChipTun', tun.hostname ? 'Tunnel: ' + tun.hostname : 'Tunnel: off', tun.hostname ? 'ok' : '');
+            setChip('rsChipTurn', turn.configured ? 'TURN: active' : 'TURN: STUN only', turn.configured ? 'ok' : '');
+            const tsBox = document.getElementById('rsTsStatus');
+            if (tsBox) {
+                tsBox.className = 'rs-box ' + (ts ? 'ok' : 'warn');
+                tsBox.textContent = ts ? `Tailscale detected on this PC: ${ts}. Click "Use Address" below to switch your QR and invite link to Tailscale.` : 'Tailscale not detected on this PC yet. Install and sign into Tailscale on both devices, then click Re-detect.';
+            }
+            const tsIn = document.getElementById('rsTsManual');
+            if (tsIn && ts && !tsIn.value.trim()) tsIn.value = ts;
+            const tunBox = document.getElementById('rsTunStatus');
+            if (tunBox) {
+                const ok = !!tun.cloudflaredFound;
+                tunBox.className = 'rs-box ' + (tun.state === 'connected' ? 'ok' : ok ? '' : 'warn');
+                tunBox.textContent = tun.hostname
+                    ? `Configured: https://${tun.hostname} (${tun.state || 'idle'}${tun.message ? ' \u2022 ' + tun.message : ''})${ok ? '' : ' \u2022 cloudflared binary not found'}`
+                    : ok ? 'cloudflared is installed and ready. Create a tunnel in Cloudflare Zero Trust and paste your hostname + token below.' : 'cloudflared is not installed on this PC yet. Download it first, then paste your Cloudflare tunnel token below.';
+            }
+            const th = document.getElementById('rsTunHost'), tt = document.getElementById('rsTunToken'), tp = document.getElementById('rsTunPasskey'), tc = document.getElementById('rsTunClearBtn');
+            if (th && tun.hostname && !th.value.trim()) th.value = tun.hostname;
+            if (tt) tt.placeholder = tun.hasToken ? '(token saved \u2014 leave blank to keep existing token)' : 'eyJ... (stored locally with 0600 permissions)';
+            if (tp && tun.hostname) tp.checked = !!tun.requirePasskey;
+            if (tc) tc.style.display = tun.hostname ? '' : 'none';
+            const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+            setTxt('rsLanPort', lan + ':' + port);
+            setTxt('rsLanIpStep', lan);
+            setTxt('rsLanTargetStep', lan + ':' + port);
+            setTxt('rsPortStep', String(port));
+            const tu = document.getElementById('rsTurnUrl'), tsSec = document.getElementById('rsTurnSecret');
+            if (tu && turn.url && !tu.value.trim()) tu.value = turn.url;
+            if (tsSec) tsSec.placeholder = turn.configured ? '(secret saved \u2014 leave blank to keep)' : 'coturn static-auth-secret';
+            if (turn.fromEnv) setRsMsg('rsTurnMsg', 'TURN is currently active from environment variables (AMNI_CHAT_TURN_URL).', 'ok');
+        }
+        async function refreshNetworkInfo(manual) {
+            try { const info = await window.electronAPI?.getNetworkInfo?.(); if (info) netInfo = info; } catch (_) {}
+            paintRemoteBanner();
+            paintRemoteModal();
+            if (manual) setRsMsg('rsTsMsg', netInfo.tailscaleIp ? 'Detected Tailscale IP: ' + netInfo.tailscaleIp : 'Still no Tailscale interface detected. Make sure Tailscale is connected.', netInfo.tailscaleIp ? 'ok' : 'err');
+        }
+        function switchRemoteTab(tab) {
+            const map = { tailscale: 'rsPaneTailscale', tunnel: 'rsPaneTunnel', forward: 'rsPaneForward' };
+            document.querySelectorAll('.rs-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+            Object.entries(map).forEach(([k, id]) => { const e = document.getElementById(id); e && e.classList.toggle('active', k === tab); });
+        }
+        async function openRemoteGuide(tab) {
+            await refreshNetworkInfo(false);
+            switchRemoteTab(tab || (netInfo.tunnel && netInfo.tunnel.hostname ? 'tunnel' : 'tailscale'));
+            const m = document.getElementById('remoteModal');
+            m && m.classList.add('open');
+        }
+        function closeRemoteGuide() { const m = document.getElementById('remoteModal'); m && m.classList.remove('open'); }
+        function useDetectedTailscale() {
+            if (!netInfo.tailscaleIp) return openRemoteGuide('tailscale');
+            setPairHost(netInfo.tailscaleIp, true);
+            log('Pairing address switched to Tailscale: ' + netInfo.tailscaleIp, 'success');
+            closeRemoteGuide();
+        }
+        function applyTsManual() {
+            const v = (document.getElementById('rsTsManual')?.value || '').trim();
+            if (!v) return setRsMsg('rsTsMsg', 'Enter a Tailscale 100.x.y.z IP or MagicDNS hostname.', 'err');
+            setPairHost(v, true);
+            log('Pairing address set to ' + v, 'success');
+            setRsMsg('rsTsMsg', 'Saved! Your QR code and invite link now point to ' + v, 'ok');
+        }
+        function applyFwdManual() {
+            const v = (document.getElementById('rsFwdManual')?.value || '').trim();
+            if (!v) return setRsMsg('rsTurnMsg', 'Enter your public IP or DDNS hostname first.', 'err');
+            setPairHost(v, true);
+            log('Pairing address set to ' + v, 'success');
+            closeRemoteGuide();
+        }
+        async function saveTunnelForm() {
+            const hostname = (document.getElementById('rsTunHost')?.value || '').trim();
+            const token = (document.getElementById('rsTunToken')?.value || '').trim();
+            const requirePasskey = !!document.getElementById('rsTunPasskey')?.checked;
+            setRsMsg('rsTunMsg', 'Saving tunnel configuration…', '');
+            const res = await window.electronAPI?.saveTunnel?.({ hostname, token, requirePasskey });
+            if (!res || !res.ok) return setRsMsg('rsTunMsg', (res && res.error) || 'Could not save tunnel settings', 'err');
+            netInfo = res.info;
+            detectedIp = 'https://' + netInfo.tunnel.hostname;
+            setPairHost(detectedIp, true);
+            document.getElementById('rsTunToken').value = '';
+            paintRemoteBanner();
+            paintRemoteModal();
+            await paintRemotePanel();
+            const msg = !netInfo.tunnel.cloudflaredFound && netInfo.tunnel.hasToken
+                ? 'Saved! Now install cloudflared and restart Amni-Connect (or click Save again) to bring the tunnel up.'
+                : `Saved! Tunnel pointing to https://${netInfo.tunnel.hostname}${requirePasskey ? ' (device passkey required)' : ''}.`;
+            setRsMsg('rsTunMsg', msg, netInfo.tunnel.cloudflaredFound || !netInfo.tunnel.hasToken ? 'ok' : 'err');
+            log(msg, 'success');
+        }
+        async function removeTunnelForm() {
+            const res = await window.electronAPI?.clearTunnel?.();
+            if (res && res.info) netInfo = res.info;
+            detectedIp = netInfo.lanIp || 'localhost';
+            document.getElementById('rsTunHost').value = '';
+            document.getElementById('rsTunToken').value = '';
+            localStorage.removeItem(PAIR_KEY);
+            setPairHost(detectedIp, false);
+            paintRemoteBanner();
+            paintRemoteModal();
+            await paintRemotePanel();
+            setRsMsg('rsTunMsg', 'Tunnel configuration removed.', 'ok');
+            log('Cloudflare Tunnel configuration removed');
+        }
+        async function saveTurnForm() {
+            const turnUrl = (document.getElementById('rsTurnUrl')?.value || '').trim();
+            const turnSecret = (document.getElementById('rsTurnSecret')?.value || '').trim();
+            const res = await window.electronAPI?.saveRemoteTurn?.({ turnUrl, turnSecret });
+            if (!res || !res.ok) return setRsMsg('rsTurnMsg', (res && res.error) || 'Could not save TURN settings', 'err');
+            netInfo = res.info;
+            document.getElementById('rsTurnSecret').value = '';
+            paintRemoteModal();
+            await loadIce();
+            setRsMsg('rsTurnMsg', netInfo.turn.configured ? 'TURN relay saved and active immediately.' : 'TURN relay cleared.', 'ok');
+            log(netInfo.turn.configured ? 'Custom TURN relay configured: ' + netInfo.turn.url : 'Custom TURN relay cleared', 'success');
+        }
+        async function clearTurnForm() {
+            document.getElementById('rsTurnUrl').value = '';
+            document.getElementById('rsTurnSecret').value = '';
+            await saveTurnForm();
+        }
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRemoteGuide(); });
+        (async function initPairHost() {
+            try { const info = await window.electronAPI?.getNetworkInfo?.(); if (info) netInfo = info; } catch (_) {}
+            try { detectedIp = netInfo.lanIp || await window.electronAPI.getLocalIp(); } catch (_) { detectedIp = 'localhost'; }
+            const s = await authStatus();
+            const tunH = (s.enabled && s.hostname) || (netInfo.tunnel && netInfo.tunnel.hostname) || '';
+            if (tunH) detectedIp = 'https://' + tunH;
+            paintRemotePanel();
+            const jh = document.getElementById('joinHostInput');
+            if (jh) {
+                jh.value = localStorage.getItem(JOIN_HOST_KEY) || '';
+                jh.addEventListener('input', () => applyPastedJoinUrl(jh.value));
+            }
+            const el = document.getElementById('pairHost');
+            if (!el) { paintRemoteBanner(); return; }
             el.placeholder = detectedIp;
             let saved = (localStorage.getItem(PAIR_KEY) || '').trim();
             // A saved LAN/meshnet address silently outranked the tunnel, so the QR and Link
             // handed out an address nobody off this network can reach. The tunnel wins.
-            if (s.enabled && s.hostname && saved && isPrivateAddr(parsePairTargetOf(saved).host)) {
+            if (tunH && saved && isPrivateAddr(parsePairTargetOf(saved).host)) {
                 log('Pairing address ' + saved + ' is only reachable on your own network — using the tunnel instead');
                 saved = '';
                 localStorage.removeItem(PAIR_KEY);
@@ -1371,6 +1733,7 @@
             const reset = document.getElementById('pairReset');
             if (reset) reset.addEventListener('click', () => setPairHost(detectedIp, true));
             paintPairQr();
+            paintRemoteModal();
         })();
         async function copyLink() {
             const url = await pairUrl();

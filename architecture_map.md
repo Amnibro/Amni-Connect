@@ -1,5 +1,14 @@
 # Amni-Connect Architecture Map
 
+## 2026-12-12 v1.6.23 self-hosted off-LAN remote setup
+
+- **`main.js` + `preload.js`:** Aligns `APPDATA` to `app.getPath('appData')` when unset so `server.js` uses writable `USER_DATA` on Linux/macOS. Adds `detectAddresses()` (separates LAN IP vs Tailscale `100.64.0.0/10`), `cloudflaredBin()`, tunnel lifecycle state tracking, and IPCs `get-network-info`, `save-tunnel`, `clear-tunnel`, `save-remote-turn`, `open-external` (`https://` only). Tray icon now prefers packaged `ui/brand/tray.png`.
+- **`auth.js`:** Preserves `REQUIRE_PASSKEY = false` default while honoring `tunnel().requirePasskey` so users enabling a self-hosted Cloudflare Tunnel can toggle device passkeys from the UI.
+- **`server.js`:** `iceServers()` falls back to `DATA_ROOT/remote.json` (`turnUrl`, `turnSecret`) dynamically when `AMNI_CHAT_TURN_*` env vars are unset.
+- **`index.html`:** Adds `#hostRemoteBanner`, `#remoteModal` (Tailscale 1-click detect, Cloudflare Tunnel + passkey configurator, Port Forward/RDP-3389 warning + self-hosted TURN form), and `#joinHostInput` so desktop Join connects to remote origins and parses pasted invite links.
+- **`viewer.html`:** Handles explicit `http://`/`https://` host entries and pasted full invite URLs without breaking `test_viewer_origin.js`.
+- **Docs & tests:** `docs/REMOTE_SETUP.md`, updated `README.md`, `tests/test_remote_setup.js`.
+
 ## 2026-09-22 v1.6.16 one peer connection per viewer
 
 - **`index.html` host:** `peers: Map<viewerId, {pc, input, move, clip, screen, hw, moveSeq, iceTries, busy}>`, built by `createPeer(id)`. `pc` is now only the "primary" (most recently connected) peer for the stats loop and `autoTick`; everything that sends iterates `peerList()` / `peerPcs()`. `offerViewer` emits `{ roomId, offer, to: viewerId }`; `emitIce(candidate, to)`; `answer` and `ice-candidate` resolve the pc with `pcFor(from)`. `viewer-left` → `dropViewerPc(id)`; `maybeOfferNext` offers every `sessionViewers` entry without a live pc. `createPC()` is join-mode only (this app as a viewer).

@@ -1,5 +1,23 @@
 # Amni-Connect Changelog
 
+## v1.6.23 - guided self-hosted off-LAN remote setup (2026-12-12)
+
+### Added
+- **In-app Off-LAN Remote Setup guide & configurator.** Click **Off-LAN Setup** from either the Host start screen or an active session to see live network detection (LAN IP, Tailscale `100.x` IP, Cloudflare Tunnel state, and TURN status) and walk through three self-hosted paths without relying on any third-party cloud server:
+  1. **Tailscale (recommended):** Auto-detects local `100.64.0.0/10` Tailscale interfaces and offers a one-click **Use Tailscale** button to update the QR code and invite link.
+  2. **Cloudflare Tunnel:** Built-in form saves your own tunnel hostname, token, and optional **Require device passkey** toggle to `tunnel.json` (`0600`), checks for `cloudflared`, starts the tunnel automatically, and surfaces the device enrollment QR right in the host window.
+  3. **Port Forwarding / DDNS & TURN:** Shows your LAN IP and port `3389`, warns Windows users about Windows RDP port `3389` collisions and firewall rules, and adds an in-app self-hosted TURN relay form (`remote.json`, live reload with no restart required).
+- **Desktop Join tab now connects to remote hosts.** Added a Host Address / URL field to the **Join** tab supporting LAN IPs, Tailscale IPs, `https://` tunnel URLs, and full invite-link auto-fill (with an **Open in Browser for Passkey** fallback when a remote host enforces WebAuthn passkeys).
+- **Full remote setup documentation:** Added `docs/REMOTE_SETUP.md` and expanded `README.md` with step-by-step off-LAN setup and troubleshooting.
+
+### Fixed
+- **Browser viewer URL parsing:** Pasting an explicit `https://...` or `http://...` URL (or full invite link) into the viewer Host Address field no longer doubles the protocol prefix.
+- **Linux/macOS config directory alignment:** `main.js` aligns `APPDATA` to Electron's writable `appData` path so `server.js` reads/writes `tunnel.json`, `remote.json`, `passkeys.json`, and `room.json` in the same folder across AppImage, `.deb`, `.rpm`, Windows, and macOS.
+- **Packaged tray icon:** Shipped `ui/brand/tray.png` and added a taskbar-minimize fallback so packaged builds never lose the window when minimized.
+
+### Tests
+- `tests/test_remote_setup.js` verifies Tailscale detection, `tunnel.json` `requirePasskey:true` gating, dynamic `remote.json` TURN loading, remote Join host wiring, explicit scheme parsing in `viewer.html`, and zero third-party cloud relay defaults.
+
 ## v1.6.22 - security update (2026-11-17)
 
 ### Security

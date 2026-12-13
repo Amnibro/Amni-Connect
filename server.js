@@ -156,9 +156,12 @@ function lanIp(ip) {
   return m && +m[1] >= 16 && +m[1] <= 31 ? ip : '';
 }
 const TURN_TTL_SECS = 86400;
+const REMOTE_FILE = path.join(DATA_ROOT, 'remote.json');
+function remoteTurn() { try { return JSON.parse(fs.readFileSync(REMOTE_FILE, 'utf8')); } catch (_) { return {}; } }
 function iceServers() {
   const servers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
-  const secret = process.env.AMNI_CHAT_TURN_SECRET, url = process.env.AMNI_CHAT_TURN_URL;
+  const cfg = remoteTurn();
+  const secret = process.env.AMNI_CHAT_TURN_SECRET || cfg.turnSecret || '', url = process.env.AMNI_CHAT_TURN_URL || cfg.turnUrl || '';
   if (!secret || !url) return { iceServers: servers, ttlSecs: TURN_TTL_SECS, turn: false };
   const username = `${Math.floor(Date.now() / 1000) + TURN_TTL_SECS}:amni`;
   const credential = crypto.createHmac('sha1', secret).update(username).digest('base64');

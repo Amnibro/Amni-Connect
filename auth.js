@@ -33,8 +33,9 @@ function createAuth(dataRoot) {
     const body = b64u(JSON.stringify({ d: dev.id, n: dev.name, exp: Math.floor(Date.now() / 1000) + SESSION_TTL_S }));
     res.setHeader('Set-Cookie', `${COOKIE}=${body}.${sign(body)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_S}${isRemote(h) ? '; Secure' : ''}`);
   };
-  const allowed = (h) => !REQUIRE_PASSKEY || !isRemote(h) || !!session(h);
-  const status = (h) => ({ enabled: !!hostname(), hostname: hostname(), remote: isRemote(h), authed: !!session(h), required: REQUIRE_PASSKEY, devices: devices().length, device: (session(h) || {}).n || null });
+  const requirePasskey = () => REQUIRE_PASSKEY || !!tunnel().requirePasskey;
+  const allowed = (h) => !requirePasskey() || !isRemote(h) || !!session(h);
+  const status = (h) => ({ enabled: !!hostname(), hostname: hostname(), remote: isRemote(h), authed: !!session(h), required: requirePasskey(), devices: devices().length, device: (session(h) || {}).n || null });
   function routes(app) {
     app.get('/auth/status', (req, res) => res.json(status(req.headers)));
     app.get('/auth/me', (req, res) => res.json(status(req.headers)));

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -125,10 +125,11 @@ button.danger{background:transparent;color:var(--bad);border:1px solid color-mix
   <div class="logo">Amni-Connect</div>
   <div class="card">
     <label>Host IP / Address</label>
-    <input id="host-input" type="text" placeholder="192.168.1.x or hostname" autocomplete="off" autocorrect="off" autocapitalize="none">
+    <input id="host-input" type="text" placeholder="LAN IP, Tailscale 100.x IP, or https:// tunnel" autocomplete="off" autocorrect="off" autocapitalize="none">
     <label>Room Code</label>
     <input id="code-input" type="text" placeholder="Room code" maxlength="32" style="text-transform:uppercase;letter-spacing:4px;font-size:22px;font-family:monospace" autocorrect="off" autocapitalize="characters">
     <button onclick="connect()">Connect</button>
+    <div style="font-size:11.5px;line-height:1.5;color:var(--mut)">Same Wi-Fi: enter host LAN IP. Away from home: enter your Tailscale <code>100.x</code> IP, Cloudflare Tunnel <code>https://</code> URL, or DDNS address (paste a full invite link to auto-fill).</div>
   </div>
 </div>
 
@@ -195,6 +196,15 @@ const savedHost = localStorage.getItem('amni-last-host');
 const savedCode = localStorage.getItem('amni-last-code');
 document.getElementById('host-input').value = urlParams.get('host') || savedHost || location.hostname || '';
 document.getElementById('code-input').value = urlParams.get('code') || savedCode || '';
+document.getElementById('host-input').addEventListener('input', (e) => {
+  const v = e.target.value.trim();
+  if (!/^https?:\/\/.+\?.+/i.test(v)) return;
+  try {
+    const u = new URL(v), c = u.searchParams.get('code');
+    e.target.value = u.origin;
+    if (c) document.getElementById('code-input').value = c.toUpperCase();
+  } catch (_) {}
+});
 if (urlParams.get('enroll')) {
   setTimeout(() => runEnroll(location.origin), 100);
 } else if (document.getElementById('host-input').value && document.getElementById('code-input').value.length >= 4) {
@@ -510,9 +520,12 @@ function connect() {
   // this fell back to 3389 and dialled a port that does not exist there. Signalling then
   // never connected, even though the page itself had loaded fine over https.
   const proto = location.protocol === 'https:' ? 'https' : 'http';
-  const port = location.port || (proto === 'https' ? '443' : '3389');
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) peerLan = host;
-  const origin = /:\d+$/.test(host) ? `${proto}://${host}` : `${proto}://${host}:${port}`;
+  const hm = String(host).match(/^(https?):\/\/(.+)$/i);
+  const eProto = hm ? hm[1].toLowerCase() : proto;
+  const eHost = (hm ? hm[2] : String(host)).replace(/\/.*$/, '');
+  const port = (hm ? '' : location.port) || (eProto === 'https' ? '443' : '3389');
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(eHost)) peerLan = eHost;
+  const origin = /:\d+$/.test(eHost) ? `${eProto}://${eHost}` : `${eProto}://${eHost}:${port}`;
   socket = io(origin, { transports: ['websocket','polling'] });
   const joinNow = async () => { await loadIce(origin); socket.emit('join-room', code); paintLinkChips(); };
   socket.on('connect', async () => { setStatus('Connected to signaling server'); await refreshAuth(origin); needsPasskey() ? (setStatus('Passkey required'), showUnlock(origin, joinNow)) : joinNow(); });

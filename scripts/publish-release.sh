@@ -44,7 +44,7 @@ One-liner (AppImage):
 curl -fsSL https://raw.githubusercontent.com/Amnibro/Amni-Connect/main/scripts/install-linux.sh | bash
 \`\`\`
 
-Viewer stays in any browser. Packaged hosts update from this Releases feed.
+Viewer stays in any browser (or use the desktop **Join** tab). Click **Off-LAN Setup** inside the app or read the **[Remote Access Setup Guide](https://github.com/Amnibro/Amni-Connect/blob/main/docs/REMOTE_SETUP.md)** for Tailscale, Cloudflare Tunnel + passkeys, and port forwarding / TURN. Packaged hosts update from this Releases feed.
 "
 if gh release view "$tag" >/dev/null 2>&1; then
   gh release upload "$tag" "${files[@]}" --clobber

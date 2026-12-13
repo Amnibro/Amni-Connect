@@ -1,9 +1,10 @@
-const { app, BrowserWindow, ipcMain, desktopCapturer, clipboard, Tray, Menu, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, clipboard, Tray, Menu, nativeImage, screen, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const net = require('net');
 const os = require('os');
+!process.env.APPDATA && (process.env.APPDATA = app.getPath('appData'));
 const USER_DATA = path.join(app.getPath('appData'), 'amni-connect');
 const CACHE_DIR = path.join(USER_DATA, 'Cache');
 const GPU_CACHE_DIR = path.join(USER_DATA, 'GPUCache');
@@ -81,8 +82,8 @@ app.on('render-process-gone', (_e, _wc, d) => hostLog(`render-process-gone reaso
 process.on('uncaughtException', (e) => hostLog('uncaughtException ' + ((e && e.stack) || e)));
 
 function trayIcon() {
-  const p = path.join(__dirname, 'assets', 'icon.png');
-  try { if (fs.existsSync(p)) return nativeImage.createFromPath(p); } catch (_) {}
+  const p = [path.join(__dirname, 'ui', 'brand', 'tray.png'), path.join(__dirname, 'assets', 'icon.png')].find((f) => fs.existsSync(f));
+  try { if (p) return process.platform === 'darwin' ? nativeImage.createFromPath(p).resize({ height: 18 }) : nativeImage.createFromPath(p); } catch (_) {}
   return nativeImage.createEmpty();
 }
 function rebuildTrayMenu(label) {
@@ -345,12 +346,10 @@ function createWindow() {
   mainWindow.on('close', (e) => {
     if (quitting) return;
     e.preventDefault();
-    ensureTray('Amni-Connect');
-    hideWindow();
-    hostLog('window hidden — signaling still listening');
+    ensureTray('Amni-Connect') ? (hideWindow(), hostLog('window hidden — signaling still listening')) : (mainWindow.minimize(), hostLog('no tray icon — window minimized to the taskbar instead of hidden'));
   });
   mainWindow.on('minimize', () => {
-    ensureTray('Amni-Connect');
+    if (!ensureTray('Amni-Connect')) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     hideWindow();
     hostLog('window hidden — minimize, session stays up');
@@ -420,36 +419,53 @@ function ensureElevatedTask() {
   });
 }
 
-let tunnelProc = null, tunnelRetry = 0;
+let tunnelProc = null, tunnelRetry = 0, tunnelState = 'idle', tunnelMsg = '', tunnelTimer = null;
 const TUNNEL_LOG = path.join(USER_DATA, 'tunnel.log');
-function cloudflaredPath() {
-  const c = [path.join(process.resourcesPath || '', 'cloudflared.exe'), 'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe', 'C:\\Program Files\\cloudflared\\cloudflared.exe', path.join(app.getPath('home'), '.cloudflared', 'cloudflared.exe'), '/usr/local/bin/cloudflared', '/usr/bin/cloudflared'];
-  return c.find(p => { try { return fs.existsSync(p); } catch (_) { return false; } }) || 'cloudflared';
+const TUNNEL_FILE = path.join(USER_DATA, 'tunnel.json');
+const REMOTE_FILE = path.join(USER_DATA, 'remote.json');
+const readJsonFile = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) { return {}; } };
+function cloudflaredBin() {
+  const exe = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
+  const envDirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean).map(d => path.join(d, exe));
+  const c = [path.join(process.resourcesPath || '', exe), 'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe', 'C:\\Program Files\\cloudflared\\cloudflared.exe', path.join(app.getPath('home'), '.cloudflared', exe), '/opt/homebrew/bin/cloudflared', '/usr/local/bin/cloudflared', '/usr/bin/cloudflared', ...envDirs];
+  return c.find(p => { try { return fs.existsSync(p) && fs.statSync(p).isFile(); } catch (_) { return false; } }) || '';
 }
+function cloudflaredPath() { return cloudflaredBin() || 'cloudflared'; }
 function startTunnel() {
-  let cfg = null;
-  try { cfg = JSON.parse(fs.readFileSync(path.join(USER_DATA, 'tunnel.json'), 'utf8')); } catch (_) { return; }
-  if (!cfg.token || !cfg.hostname || quitting) return;
+  const cfg = readJsonFile(TUNNEL_FILE);
+  if (!cfg.token || !cfg.hostname || quitting) { tunnelState = cfg.hostname ? 'configured' : 'idle'; tunnelMsg = cfg.hostname ? 'External proxy/tunnel hostname set' : ''; return; }
   if (tunnelProc && tunnelProc.exitCode === null) return;
+  const bin = cloudflaredBin();
+  if (!bin) { tunnelState = 'missing-binary'; tunnelMsg = 'cloudflared not installed'; hostLog('tunnel spawn skipped: cloudflared missing'); return hostStatus('Tunnel not started: install cloudflared first'); }
   const fd = fs.openSync(TUNNEL_LOG, 'a');
   try {
-    tunnelProc = spawn(cloudflaredPath(), ['tunnel', '--no-autoupdate', 'run', '--token', cfg.token], { stdio: ['ignore', fd, fd], windowsHide: true });
-  } catch (e) { hostLog('tunnel spawn failed ' + e.message); return hostStatus('Tunnel not started: cloudflared missing'); }
+    tunnelProc = spawn(bin, ['tunnel', '--no-autoupdate', 'run', '--token', cfg.token], { stdio: ['ignore', fd, fd], windowsHide: true });
+  } catch (e) { tunnelState = 'error'; tunnelMsg = e.message; hostLog('tunnel spawn failed ' + e.message); return hostStatus('Tunnel not started: cloudflared missing'); }
+  tunnelState = 'starting';
+  tunnelMsg = `Starting https://${cfg.hostname}`;
   hostLog('tunnel spawn pid=' + tunnelProc.pid + ' host=' + cfg.hostname);
   hostStatus(`Tunnel starting for https://${cfg.hostname}`);
-  tunnelProc.on('error', (e) => { hostLog('tunnel error ' + e.message); hostStatus('Tunnel failed: ' + e.message); });
+  tunnelProc.on('error', (e) => { tunnelState = 'error'; tunnelMsg = e.message; hostLog('tunnel error ' + e.message); hostStatus('Tunnel failed: ' + e.message); });
   tunnelProc.on('exit', (code) => {
     hostLog('tunnel exit code=' + code);
-    if (quitting) return;
-    tunnelRetry = Math.min(tunnelRetry + 1, 6);
-    setTimeout(startTunnel, 2000 * tunnelRetry);
+    tunnelProc = null;
+    if (quitting || !readJsonFile(TUNNEL_FILE).token) { tunnelState = 'idle'; tunnelMsg = ''; return; }
+    tunnelState = 'error';
+    tunnelMsg = `Tunnel exited (${code}) — retrying`;
+    tunnelRetry = Math.min(tunnelRetry + 1, 7);
+    clearTimeout(tunnelTimer);
+    tunnelTimer = setTimeout(startTunnel, 2000 * tunnelRetry);
   });
-  setTimeout(() => { try { const tail = fs.readFileSync(TUNNEL_LOG, 'utf8').slice(-4000); /Registered tunnel connection/.test(tail) && (tunnelRetry = 0, hostStatus(`Tunnel up: https://${cfg.hostname}`)); } catch (_) {} }, 8000);
+  setTimeout(() => { try { const tail = fs.readFileSync(TUNNEL_LOG, 'utf8').slice(-4000); /Registered tunnel connection/.test(tail) && tunnelProc && (tunnelRetry = 0, tunnelState = 'connected', tunnelMsg = `https://${cfg.hostname}`, hostStatus(`Tunnel up: https://${cfg.hostname}`)); } catch (_) {} }, 8000);
 }
 function stopTunnel() {
+  clearTimeout(tunnelTimer);
+  tunnelTimer = null;
   try { tunnelProc?.kill(); } catch (_) {}
   process.platform === 'win32' && tunnelProc?.pid && spawn('taskkill', ['/F', '/PID', String(tunnelProc.pid)], { stdio: 'ignore' }).on('error', () => {});
   tunnelProc = null;
+  tunnelState = 'idle';
+  tunnelMsg = '';
 }
 function startAutoUpdate() {
   if (!app.isPackaged) return;
@@ -489,16 +505,68 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-ipcMain.handle('get-local-ip', () => {
-  const interfaces = os.networkInterfaces();
-  for (const name of Object.keys(interfaces)) {
-    for (const iface of interfaces[name]) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        return iface.address;
-      }
-    }
-  }
-  return 'localhost';
+const isTailscaleIp = (ip) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(String(ip || ''));
+function detectAddresses() {
+  const ifaces = os.networkInterfaces(), all = [];
+  for (const name of Object.keys(ifaces)) for (const i of ifaces[name] || []) i.family === 'IPv4' && !i.internal && all.push({ name, address: i.address });
+  const ts = all.find(x => isTailscaleIp(x.address) && /tailscale|ts|wg|utun/i.test(x.name)) || all.find(x => isTailscaleIp(x.address));
+  const lan = all.find(x => !isTailscaleIp(x.address) && !x.address.startsWith('169.254.')) || all[0];
+  return { lanIp: lan ? lan.address : 'localhost', tailscaleIp: ts ? ts.address : '' };
+}
+function getNetworkInfo() {
+  const { lanIp, tailscaleIp } = detectAddresses();
+  const tun = readJsonFile(TUNNEL_FILE), rem = readJsonFile(REMOTE_FILE);
+  const envUrl = process.env.AMNI_CHAT_TURN_URL || '', envSec = process.env.AMNI_CHAT_TURN_SECRET || '';
+  const fromEnv = !!(envUrl && envSec);
+  return {
+    lanIp,
+    tailscaleIp,
+    port: Number(process.env.PORT) || 3389,
+    platform: process.platform,
+    userDataDir: USER_DATA,
+    tunnel: { hostname: String(tun.hostname || '').toLowerCase(), hasToken: !!tun.token, requirePasskey: !!tun.requirePasskey, state: tunnelState, message: tunnelMsg, cloudflaredFound: !!cloudflaredBin() },
+    turn: { configured: fromEnv || !!(rem.turnUrl && rem.turnSecret), url: envUrl || rem.turnUrl || '', fromEnv }
+  };
+}
+ipcMain.handle('get-local-ip', () => detectAddresses().lanIp);
+ipcMain.handle('get-network-info', () => getNetworkInfo());
+ipcMain.handle('save-tunnel', (_, cfg) => {
+  const hostname = String(cfg?.hostname || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+  if (!/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(hostname)) return { ok: false, error: 'Enter a valid hostname like rd.yourdomain.com' };
+  const prev = readJsonFile(TUNNEL_FILE);
+  const token = String(cfg?.token || '').trim() || prev.token || '';
+  const requirePasskey = !!cfg?.requirePasskey;
+  try {
+    fs.mkdirSync(USER_DATA, { recursive: true });
+    fs.writeFileSync(TUNNEL_FILE, JSON.stringify({ hostname, token, requirePasskey }, null, 2), { mode: 0o600 });
+  } catch (e) { return { ok: false, error: e.message || 'Could not save tunnel.json' }; }
+  stopTunnel();
+  tunnelRetry = 0;
+  startTunnel();
+  return { ok: true, info: getNetworkInfo() };
+});
+ipcMain.handle('clear-tunnel', () => {
+  stopTunnel();
+  try { fs.unlinkSync(TUNNEL_FILE); } catch (_) {}
+  return { ok: true, info: getNetworkInfo() };
+});
+ipcMain.handle('save-remote-turn', (_, cfg) => {
+  const turnUrl = String(cfg?.turnUrl || '').trim();
+  if (!turnUrl) { try { fs.unlinkSync(REMOTE_FILE); } catch (_) {} return { ok: true, info: getNetworkInfo() }; }
+  if (!/^turns?:/i.test(turnUrl)) return { ok: false, error: 'TURN URL must start with turn: or turns:' };
+  const prev = readJsonFile(REMOTE_FILE);
+  const turnSecret = String(cfg?.turnSecret || '').trim() || prev.turnSecret || '';
+  if (!turnSecret) return { ok: false, error: 'Enter your TURN shared secret' };
+  try {
+    fs.mkdirSync(USER_DATA, { recursive: true });
+    fs.writeFileSync(REMOTE_FILE, JSON.stringify({ turnUrl, turnSecret }, null, 2), { mode: 0o600 });
+  } catch (e) { return { ok: false, error: e.message || 'Could not save remote.json' }; }
+  return { ok: true, info: getNetworkInfo() };
+});
+ipcMain.handle('open-external', async (_, url) => {
+  const u = String(url || '').trim();
+  if (!/^https:\/\//i.test(u)) return { ok: false };
+  try { await shell.openExternal(u); return { ok: true }; } catch (_) { return { ok: false }; }
 });
 
 // Thumbnails are what let the host UI show a live preview of each screen instead of
