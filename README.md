@@ -1,10 +1,10 @@
-# Amni-Connect — E2EE Rust + Electron Remote Desktop
+# Amni-Connect
 
 ![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-00ffaa)
 ![Source](https://img.shields.io/badge/Source-Available-lightgrey)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 
-**A secure, self-hosted alternative to Windows Remote Desktop and TeamViewer.**
+Control your desktop from another device. Pair on the same network or host a signaling server for remote access.
 
 ## Download
 
