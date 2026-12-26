@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleDisplayName</key><string>Amni-Connect</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleName</key><string>Amni-Connect</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>com.amniscient.connect.pair</string><key>CFBundleURLSchemes</key><array><string>amni-connect</string></array></dict></array>
+<key>LSRequiresIPhoneOS</key><true/>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
+<key>NSBonjourServices</key><array><string>_amni-connect._tcp</string></array>
+<key>NSCameraUsageDescription</key><string>Scan the Amni-Connect QR code on your desktop to pair instantly.</string>
+<key>NSFaceIDUsageDescription</key><string>Optional app lock protecting your saved computers list.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Discover and connect to Amni-Connect hosts on your local Wi-Fi or Tailscale network.</string>
+<key>NSMicrophoneUsageDescription</key><string>Optional voice typing into your remote desktop session.</string>
+<key>UILaunchScreen</key><dict><key>UIColorName</key><string></string></dict>
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+</dict></plist>

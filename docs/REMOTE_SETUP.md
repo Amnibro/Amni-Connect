@@ -16,6 +16,21 @@ You can open this guide and configure everything right inside the app by clickin
 
 ---
 
+## Option 0: Mobile App & Local Wi-Fi Auto-Discovery (Zero Setup)
+
+Install the **Amni-Connect** mobile app (Android APK or iOS) — or add `/viewer` to your Home Screen as a PWA. On the same Wi-Fi, desktop broadcasts `_amni-connect._tcp.local` via mDNS so the mobile app lists your PC automatically under **Nearby Computers**. Tap your PC, enter the room code, or scan the QR code shown in the host window.
+
+Deep links use `amni-connect://pair?origin=...&code=...&name=...`. The app enforces HTTPS on all public hosts while permitting LAN and Tailscale (`100.64/10`, `*.ts.net`) connections locally.
+
+## Option 0b: All-OS Desktop Readiness Check
+
+Open **Off-LAN Setup → 0. OS Setup** inside Amni-Connect on Windows, macOS, or Linux:
+- **Windows:** Elevated input task check, port `3389` RDP collision warning, Tailscale/`cloudflared` detection, and login autostart.
+- **macOS:** One-click **Screen Recording** and **Accessibility** System Settings buttons, bundled `amni-control` check, and Login Item toggle.
+- **Linux:** Wayland/PipeWire vs X11 check, `/dev/uinput` writable check (`sudo usermod -aG input $USER`), and XDG autostart toggle.
+
+---
+
 ## Option 1: Tailscale (Recommended — Easiest, No Router Setup)
 
 Tailscale builds a private encrypted WireGuard mesh between your own devices. Nothing is exposed to the public internet, you never touch router settings, you avoid port `3389` collisions, and direct UDP works over cellular without needing a TURN server.

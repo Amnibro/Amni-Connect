@@ -126,6 +126,7 @@ fn key_from_str(s: &str) -> Option<Key> {
         "Meta" | "Win" | "Cmd" | "Super" => Some(Key::Meta),
         " " | "Space" => Some(Key::Unicode(' ')),
         "CapsLock" => Some(Key::CapsLock),
+        #[cfg(not(target_os = "macos"))]
         "Insert" => Some(Key::Insert),
         "F1" => Some(Key::F1),
         "F2" => Some(Key::F2),
@@ -159,6 +160,8 @@ struct Ctl {
     auto_shift: bool,
     ui: ptr::Ptr,
 }
+#[cfg(target_os = "macos")]
+unsafe impl Send for Ctl {}
 impl Ctl {
     fn new() -> Result<Self, Box<dyn std::error::Error>> {
         let eng = Enigo::new(&Settings::default())?;

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, desktopCapturer, clipboard, Tray, Menu, nativeImage, screen, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, clipboard, Tray, Menu, nativeImage, screen, shell, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -76,7 +76,7 @@ function hostLog(msg) {
   try { fs.appendFileSync(HOST_LOG, `[${new Date().toISOString()}] ${msg}\n`); } catch (_) {}
 }
 app.on('second-instance', () => showWindow());
-app.on('before-quit', () => { quitting = true; hostLog('before-quit'); stopTunnel(); });
+app.on('before-quit', () => { quitting = true; hostLog('before-quit'); stopTunnel(); stopQuickTunnel(); });
 app.on('child-process-gone', (_e, d) => hostLog(`child-process-gone type=${d && d.type} reason=${d && d.reason} exit=${d && d.exitCode}`));
 app.on('render-process-gone', (_e, _wc, d) => hostLog(`render-process-gone reason=${d && d.reason} exit=${d && d.exitCode}`));
 process.on('uncaughtException', (e) => hostLog('uncaughtException ' + ((e && e.stack) || e)));
@@ -140,6 +140,7 @@ function hideWindow() {
 }
 function teardownSession() {
   stopTunnel();
+  stopQuickTunnel();
   rustWrite({ type: 'capture-stop' });
   rustClient?.destroy();
   videoClient?.destroy();
@@ -420,9 +421,83 @@ function ensureElevatedTask() {
 }
 
 let tunnelProc = null, tunnelRetry = 0, tunnelState = 'idle', tunnelMsg = '', tunnelTimer = null;
+let qtProc = null, qtState = 'idle', qtUrl = '', qtMsg = '';
 const TUNNEL_LOG = path.join(USER_DATA, 'tunnel.log');
+const QT_LOG = path.join(USER_DATA, 'quick-tunnel.log');
 const TUNNEL_FILE = path.join(USER_DATA, 'tunnel.json');
 const REMOTE_FILE = path.join(USER_DATA, 'remote.json');
+const LINUX_AUTOSTART = path.join(app.getPath('home'), '.config', 'autostart', 'amni-connect.desktop');
+const emitNetwork = () => mainWindow?.webContents.send('network-updated', getNetworkInfo());
+function startQuickTunnel() {
+  if (quitting || (qtProc && qtProc.exitCode === null)) return { ok: !!qtProc, info: getNetworkInfo() };
+  const bin = cloudflaredBin();
+  if (!bin) { qtState = 'missing-binary'; qtMsg = 'Install cloudflared first'; emitNetwork(); return { ok: false, error: qtMsg, info: getNetworkInfo() }; }
+  qtState = 'starting'; qtUrl = ''; qtMsg = 'Creating temporary HTTPS URL…'; emitNetwork();
+  const port = Number(process.env.PORT) || 3389;
+  const logStream = fs.createWriteStream(QT_LOG, { flags: 'a' });
+  try {
+    qtProc = spawn(bin, ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  } catch (e) { qtState = 'error'; qtMsg = e.message || 'Could not start cloudflared'; logStream.end(); emitNetwork(); return { ok: false, error: qtMsg, info: getNetworkInfo() }; }
+  const onOut = (chunk) => {
+    const text = String(chunk || '');
+    try { logStream.write(text); } catch (_) {}
+    const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+    if (m && m[0] !== qtUrl) { qtUrl = m[0].toLowerCase(); qtState = 'connected'; qtMsg = 'Temporary HTTPS URL live'; hostLog('quick-tunnel up ' + qtUrl); hostStatus('Quick Tunnel ready: ' + qtUrl); emitNetwork(); }
+  };
+  qtProc.stdout.on('data', onOut);
+  qtProc.stderr.on('data', onOut);
+  qtProc.on('error', (e) => { qtState = 'error'; qtMsg = e.message || 'Quick Tunnel failed'; emitNetwork(); });
+  qtProc.on('exit', (code) => { qtProc = null; qtUrl = ''; qtState = 'idle'; qtMsg = code ? `Quick Tunnel exited (${code})` : ''; logStream.end(); !quitting && emitNetwork(); });
+  return { ok: true, info: getNetworkInfo() };
+}
+function stopQuickTunnel() {
+  const p = qtProc;
+  qtProc = null; qtUrl = ''; qtState = 'idle'; qtMsg = '';
+  try { p?.kill(); } catch (_) {}
+  process.platform === 'win32' && p?.pid && spawn('taskkill', ['/F', '/PID', String(p.pid)], { stdio: 'ignore' }).on('error', () => {});
+  !quitting && mainWindow && emitNetwork();
+}
+function autostartEnabled() {
+  if (process.platform === 'linux') return fs.existsSync(LINUX_AUTOSTART);
+  try { return !!app.getLoginItemSettings().openAtLogin; } catch (_) { return false; }
+}
+function setAutostart(on) {
+  if (process.platform === 'linux') {
+    try {
+      if (!on) { fs.unlinkSync(LINUX_AUTOSTART); return true; }
+      const execPath = process.env.APPIMAGE || process.execPath;
+      fs.mkdirSync(path.dirname(LINUX_AUTOSTART), { recursive: true });
+      fs.writeFileSync(LINUX_AUTOSTART, `[Desktop Entry]\nName=Amni-Connect\nExec="${execPath}"\nTerminal=false\nType=Application\nX-GNOME-Autostart-enabled=true\n`);
+      return true;
+    } catch (_) { return false; }
+  }
+  try { app.setLoginItemSettings({ openAtLogin: !!on }); return true; } catch (_) { return false; }
+}
+function getOsReadiness() {
+  const { lanIp, tailscaleIp } = detectAddresses(), cf = !!cloudflaredBin(), port = Number(process.env.PORT) || 3389, host = os.hostname(), mdns = (host.toLowerCase().replace(/[^a-z0-9-]/g, '') || 'amni-host') + '.local';
+  const binOk = fs.existsSync(rustBinPath()), checks = [];
+  if (process.platform === 'darwin') {
+    const scr = (() => { try { return systemPreferences.getMediaAccessStatus('screen'); } catch (_) { return 'unknown'; } })();
+    const acc = (() => { try { return systemPreferences.isTrustedAccessibilityClient(false); } catch (_) { return false; } })();
+    checks.push({ id: 'mac-screen', label: 'Screen Recording', ok: scr === 'granted', detail: scr === 'granted' ? 'Granted' : `Status: ${scr} — grant to share your screen`, action: scr === 'granted' ? '' : 'mac-screen', actionLabel: 'Open Settings' });
+    checks.push({ id: 'mac-access', label: 'Accessibility Input', ok: acc, detail: acc ? 'Granted' : 'Needed so your phone can move mouse and type', action: acc ? '' : 'mac-access', actionLabel: 'Open Settings' });
+    checks.push({ id: 'input-bin', label: 'Input helper (amni-control)', ok: binOk, detail: binOk ? 'Bundled and ready' : 'Missing — rebuild macOS package', action: '', actionLabel: '' });
+  } else if (process.platform === 'linux') {
+    const wayland = PORTAL_CAPTURE;
+    const uinputOk = (() => { try { fs.accessSync('/dev/uinput', fs.constants.W_OK); return true; } catch (_) { return false; } })();
+    checks.push({ id: 'linux-session', label: wayland ? 'Wayland + PipeWire capture' : 'X11 screen capture', ok: true, detail: wayland ? 'Portal asks which screen to share on first host' : 'Direct screen capture active', action: '', actionLabel: '' });
+    checks.push({ id: 'linux-uinput', label: 'Input device (/dev/uinput)', ok: !wayland || uinputOk, detail: uinputOk ? 'Writable — full touch & pointer control ready' : wayland ? 'Not writable — run: sudo usermod -aG input $USER (then re-login)' : 'X11 input via xdo/XTest', action: '', actionLabel: '' });
+    checks.push({ id: 'input-bin', label: 'Input helper (amni-control)', ok: binOk, detail: binOk ? 'Bundled and ready' : 'Missing — run install-linux.sh', action: '', actionLabel: '' });
+  } else {
+    checks.push({ id: 'win-elev', label: 'Elevated input task', ok: elevatedTask, detail: elevatedTask ? 'Registered (works over admin windows)' : 'Not elevated — approve UAC once when prompted', action: '', actionLabel: '' });
+    checks.push({ id: 'win-port', label: `Port ${port} firewall & RDP`, ok: port !== 3389, detail: port === 3389 ? 'Port 3389 matches Windows RDP — use Tailscale or Tunnel instead of router forwarding' : `Custom port ${port}`, action: '', actionLabel: '' });
+    checks.push({ id: 'input-bin', label: 'Input helper (amni-control.exe)', ok: binOk, detail: binOk ? 'Bundled and ready' : 'Missing from resources', action: '', actionLabel: '' });
+  }
+  checks.push({ id: 'mdns', label: 'LAN auto-discovery (mDNS)', ok: !!lanIp && lanIp !== 'localhost', detail: `${mdns} (${lanIp}:${port})`, action: '', actionLabel: '' });
+  checks.push({ id: 'tailscale', label: 'Tailscale mesh VPN', ok: !!tailscaleIp, detail: tailscaleIp ? `Connected (${tailscaleIp})` : 'Not detected — install for easiest private off-LAN access', action: tailscaleIp ? '' : 'ext-tailscale', actionLabel: 'Get Tailscale' });
+  checks.push({ id: 'cloudflared', label: 'Cloudflare Quick / Named Tunnel', ok: cf, detail: cf ? 'cloudflared installed and ready' : 'Not installed — optional for HTTPS browser access', action: cf ? '' : 'ext-cloudflared', actionLabel: 'Get cloudflared' });
+  return { platform: process.platform, hostname: host, mdns, autostart: autostartEnabled(), checks, installCmd: process.platform === 'win32' ? 'winget install Cloudflare.cloudflared' : process.platform === 'darwin' ? 'brew install cloudflared' : 'See developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/' };
+}
 const readJsonFile = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) { return {}; } };
 function cloudflaredBin() {
   const exe = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
@@ -488,6 +563,9 @@ app.whenReady().then(() => {
     if (signalingServer && typeof signalingServer.setRelayedInput === 'function') {
       signalingServer.setRelayedInput((data) => writeInput(data, 'relay'));
     }
+    if (signalingServer && typeof signalingServer.setPairMeta === 'function') {
+      signalingServer.setPairMeta(() => ({ hasTunnel: !!readJsonFile(TUNNEL_FILE).hostname, hasQuickTunnel: !!qtUrl }));
+    }
     hostLog('signaling listening on ' + (process.env.PORT || 3389));
     startTunnel();
   } catch (e) {
@@ -521,15 +599,35 @@ function getNetworkInfo() {
   return {
     lanIp,
     tailscaleIp,
+    hostname: os.hostname(),
+    mdns: (os.hostname().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'amni-host') + '.local',
     port: Number(process.env.PORT) || 3389,
     platform: process.platform,
     userDataDir: USER_DATA,
+    autostart: autostartEnabled(),
     tunnel: { hostname: String(tun.hostname || '').toLowerCase(), hasToken: !!tun.token, requirePasskey: !!tun.requirePasskey, state: tunnelState, message: tunnelMsg, cloudflaredFound: !!cloudflaredBin() },
+    quickTunnel: { active: !!qtProc, url: qtUrl, state: qtState, message: qtMsg, cloudflaredFound: !!cloudflaredBin() },
     turn: { configured: fromEnv || !!(rem.turnUrl && rem.turnSecret), url: envUrl || rem.turnUrl || '', fromEnv }
   };
 }
 ipcMain.handle('get-local-ip', () => detectAddresses().lanIp);
 ipcMain.handle('get-network-info', () => getNetworkInfo());
+ipcMain.handle('get-os-readiness', () => getOsReadiness());
+ipcMain.handle('set-autostart', (_, on) => ({ ok: setAutostart(!!on), autostart: autostartEnabled() }));
+ipcMain.handle('start-quick-tunnel', () => startQuickTunnel());
+ipcMain.handle('stop-quick-tunnel', () => { stopQuickTunnel(); return { ok: true, info: getNetworkInfo() }; });
+ipcMain.handle('open-os-settings', async (_, target) => {
+  const map = {
+    'mac-screen': 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
+    'mac-access': 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
+    'ext-tailscale': 'https://tailscale.com/download',
+    'ext-cloudflared': 'https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/'
+  };
+  if (target === 'mac-request-access' && process.platform === 'darwin') { try { return { ok: true, trusted: systemPreferences.isTrustedAccessibilityClient(true) }; } catch (_) { return { ok: false }; } }
+  const url = map[String(target || '')];
+  if (!url) return { ok: false };
+  try { await shell.openExternal(url); return { ok: true }; } catch (_) { return { ok: false }; }
+});
 ipcMain.handle('save-tunnel', (_, cfg) => {
   const hostname = String(cfg?.hostname || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
   if (!/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(hostname)) return { ok: false, error: 'Enter a valid hostname like rd.yourdomain.com' };
@@ -540,6 +638,7 @@ ipcMain.handle('save-tunnel', (_, cfg) => {
     fs.mkdirSync(USER_DATA, { recursive: true });
     fs.writeFileSync(TUNNEL_FILE, JSON.stringify({ hostname, token, requirePasskey }, null, 2), { mode: 0o600 });
   } catch (e) { return { ok: false, error: e.message || 'Could not save tunnel.json' }; }
+  stopQuickTunnel();
   stopTunnel();
   tunnelRetry = 0;
   startTunnel();

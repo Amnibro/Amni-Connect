@@ -225,6 +225,7 @@
                             </div>
                             <div class="btn-row" style="margin-top:4px">
                                 <button type="button" class="success" id="pairUseTsBtn" style="display:none" onclick="useDetectedTailscale()">Use Tailscale</button>
+                                <button type="button" class="muted" onclick="copyAppLink()">App Link</button>
                                 <button type="button" class="muted" onclick="openRemoteGuide()">Off-LAN Setup</button>
                             </div>
                         </div>
@@ -341,11 +342,22 @@
                 <span class="rs-chip" id="rsChipTurn">TURN: STUN only</span>
             </div>
             <div class="rs-tabs">
+                <button type="button" class="rs-tab" data-tab="os" onclick="switchRemoteTab('os')">0. OS Setup</button>
                 <button type="button" class="rs-tab active" data-tab="tailscale" onclick="switchRemoteTab('tailscale')">1. Tailscale (Easiest)</button>
                 <button type="button" class="rs-tab" data-tab="tunnel" onclick="switchRemoteTab('tunnel')">2. Cloudflare Tunnel</button>
                 <button type="button" class="rs-tab" data-tab="forward" onclick="switchRemoteTab('forward')">3. Port Forward &amp; TURN</button>
             </div>
             <div class="rs-body">
+                <div class="rs-pane" id="rsPaneOs">
+                    <p class="rs-lead">One-screen readiness check for Windows, macOS, and Linux. Local Wi-Fi auto-discovery (mDNS) works automatically with zero setup in the Amni-Connect mobile app.</p>
+                    <div id="rsOsChecks" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px"></div>
+                    <label class="rs-check"><input type="checkbox" id="rsAutostart" onchange="toggleAutostart(this.checked)"> Start Amni-Connect automatically when I log in</label>
+                    <div class="btn-row">
+                        <button type="button" class="info" onclick="refreshOsReadiness()">&#8635; Re-check System</button>
+                        <button type="button" class="muted" onclick="copyInstallCmd()">Copy cloudflared Install Cmd</button>
+                    </div>
+                    <div class="rs-msg" id="rsOsMsg"></div>
+                </div>
                 <div class="rs-pane active" id="rsPaneTailscale">
                     <p class="rs-lead">Best self-hosted option for reaching your own PC from away. Tailscale creates a private WireGuard mesh between your devices — no router port forwarding, no public exposure, no TURN server needed, and works on cellular networks.</p>
                     <div class="rs-box" id="rsTsStatus">Checking for Tailscale…</div>
@@ -368,7 +380,15 @@
                     <div class="rs-msg" id="rsTsMsg"></div>
                 </div>
                 <div class="rs-pane" id="rsPaneTunnel">
-                    <p class="rs-lead">Reach this PC from any browser on your own domain over HTTPS — zero open router ports, no VPN client needed on the viewer. Amni-Connect starts <span class="rs-code">cloudflared</span> automatically using your tunnel token.</p>
+                    <p class="rs-lead">Two options: start a zero-account <strong>Quick Tunnel</strong> for an instant temporary HTTPS link, or save a <strong>Named Tunnel</strong> on your own domain with hardware passkeys.</p>
+                    <div class="rs-box" id="rsQtBox">
+                        <strong>Quick Tunnel (Zero Account, Instant HTTPS)</strong>
+                        <div class="pair-hint" id="rsQtStatus" style="margin:6px 0 8px">Idle — creates a temporary trycloudflare.com URL (changes on restart). For a permanent URL and passkeys, use Named Tunnel below or Tailscale.</div>
+                        <div class="btn-row">
+                            <button type="button" class="success" id="rsQtStartBtn" onclick="startQuickTunnelUi()">Start Quick Tunnel</button>
+                            <button type="button" class="danger" id="rsQtStopBtn" style="display:none" onclick="stopQuickTunnelUi()">Stop Quick Tunnel</button>
+                        </div>
+                    </div>
                     <div class="rs-box" id="rsTunStatus">Checking cloudflared…</div>
                     <ol class="rs-steps">
                         <li>Install <span class="rs-code">cloudflared</span> on this PC if not already detected above.</li>
@@ -1450,7 +1470,8 @@
         // address, so neither could ever work off the network. The address is now yours to
         // set: LAN IP, Tailscale IP, DDNS name, or a full https:// origin behind a proxy.
         let detectedIp = '';
-        let netInfo = { lanIp: 'localhost', tailscaleIp: '', port: 3389, platform: '', userDataDir: '', tunnel: { hostname: '', hasToken: false, requirePasskey: false, state: 'idle', message: '', cloudflaredFound: false }, turn: { configured: false, url: '', fromEnv: false } };
+        let netInfo = { lanIp: 'localhost', tailscaleIp: '', hostname: '', mdns: '', port: 3389, platform: '', userDataDir: '', autostart: false, tunnel: { hostname: '', hasToken: false, requirePasskey: false, state: 'idle', message: '', cloudflaredFound: false }, quickTunnel: { active: false, url: '', state: 'idle', message: '', cloudflaredFound: false }, turn: { configured: false, url: '', fromEnv: false } };
+        let lastOsCmd = '';
         const PAIR_KEY = 'amni-pair-host';
 
         // Accepts "1.2.3.4", "host:34389", "https://rd.example.com". Port defaults to 3389
@@ -1559,27 +1580,32 @@
         function paintRemoteBanner() {
             const banner = document.getElementById('hostRemoteBanner'), text = document.getElementById('rbText'), btnTs = document.getElementById('rbUseTs'), activeTs = document.getElementById('pairUseTsBtn');
             const cur = parsePairTarget(), priv = isPrivateAddr(cur.host), ts = isTailscaleAddr(cur.host);
-            const hasTs = !!netInfo.tailscaleIp, hasTun = !!(netInfo.tunnel && netInfo.tunnel.hostname);
-            const ready = !priv || hasTun;
+            const hasTs = !!netInfo.tailscaleIp, hasTun = !!(netInfo.tunnel && netInfo.tunnel.hostname), qtUrl = (netInfo.quickTunnel && netInfo.quickTunnel.url) || '';
+            const ready = !priv || hasTun || !!qtUrl;
             if (banner) banner.classList.toggle('ready', ready);
             if (text) {
                 text.textContent = hasTun ? `Off-LAN ready: https://${netInfo.tunnel.hostname}`
+                    : qtUrl ? `Quick Tunnel live: ${qtUrl}`
                     : ts ? `Off-LAN ready (Tailscale): ${cur.host}`
                     : !priv ? `Off-LAN address: ${cur.proto}://${cur.authority}`
-                    : hasTs ? `LAN only (${netInfo.lanIp}) \u2022 Tailscale detected (${netInfo.tailscaleIp})`
-                    : `LAN only (${netInfo.lanIp}) \u2014 open Off-LAN Setup to connect away from home`;
+                    : hasTs ? `LAN (${netInfo.mdns || netInfo.lanIp}) \u2022 Tailscale ready (${netInfo.tailscaleIp})`
+                    : `LAN (${netInfo.mdns || netInfo.lanIp}) \u2014 open Off-LAN Setup for remote access`;
             }
-            const showTsBtn = hasTs && !ts && !hasTun;
+            const showTsBtn = hasTs && !ts && !hasTun && !qtUrl;
             if (btnTs) { btnTs.style.display = showTsBtn ? '' : 'none'; btnTs.textContent = hasTs ? 'Use Tailscale (' + netInfo.tailscaleIp + ')' : 'Use Tailscale'; }
             if (activeTs) activeTs.style.display = showTsBtn ? '' : 'none';
         }
         function paintRemoteModal() {
-            const lan = netInfo.lanIp || 'localhost', ts = netInfo.tailscaleIp || '', port = netInfo.port || 3389, tun = netInfo.tunnel || {}, turn = netInfo.turn || {};
+            const lan = netInfo.lanIp || 'localhost', ts = netInfo.tailscaleIp || '', port = netInfo.port || 3389, tun = netInfo.tunnel || {}, qt = netInfo.quickTunnel || {}, turn = netInfo.turn || {};
             const setChip = (id, label, cls) => { const e = document.getElementById(id); if (e) { e.textContent = label; e.className = 'rs-chip' + (cls ? ' ' + cls : ''); } };
             setChip('rsChipLan', 'LAN: ' + lan + ':' + port, '');
             setChip('rsChipTs', ts ? 'Tailscale: ' + ts : 'Tailscale: not found', ts ? 'ok' : 'warn');
-            setChip('rsChipTun', tun.hostname ? 'Tunnel: ' + tun.hostname : 'Tunnel: off', tun.hostname ? 'ok' : '');
+            setChip('rsChipTun', tun.hostname ? 'Tunnel: ' + tun.hostname : qt.url ? 'Quick Tunnel: live' : 'Tunnel: off', tun.hostname || qt.url ? 'ok' : '');
             setChip('rsChipTurn', turn.configured ? 'TURN: active' : 'TURN: STUN only', turn.configured ? 'ok' : '');
+            const qtSt = document.getElementById('rsQtStatus'), qtStart = document.getElementById('rsQtStartBtn'), qtStop = document.getElementById('rsQtStopBtn');
+            if (qtSt) qtSt.textContent = qt.url ? `Live temporary URL: ${qt.url} (changes on restart; use Named Tunnel or Tailscale for a permanent address & passkeys).` : qt.state === 'starting' ? 'Creating temporary HTTPS URL…' : qt.message || 'Idle — creates a temporary trycloudflare.com URL (zero account required).';
+            if (qtStart) qtStart.style.display = qt.active ? 'none' : '';
+            if (qtStop) qtStop.style.display = qt.active ? '' : 'none';
             const tsBox = document.getElementById('rsTsStatus');
             if (tsBox) {
                 tsBox.className = 'rs-box ' + (ts ? 'ok' : 'warn');
@@ -1617,13 +1643,85 @@
             if (manual) setRsMsg('rsTsMsg', netInfo.tailscaleIp ? 'Detected Tailscale IP: ' + netInfo.tailscaleIp : 'Still no Tailscale interface detected. Make sure Tailscale is connected.', netInfo.tailscaleIp ? 'ok' : 'err');
         }
         function switchRemoteTab(tab) {
-            const map = { tailscale: 'rsPaneTailscale', tunnel: 'rsPaneTunnel', forward: 'rsPaneForward' };
+            const map = { os: 'rsPaneOs', tailscale: 'rsPaneTailscale', tunnel: 'rsPaneTunnel', forward: 'rsPaneForward' };
             document.querySelectorAll('.rs-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
             Object.entries(map).forEach(([k, id]) => { const e = document.getElementById(id); e && e.classList.toggle('active', k === tab); });
+            tab === 'os' && refreshOsReadiness();
         }
+        async function refreshOsReadiness() {
+            const box = document.getElementById('rsOsChecks'), auto = document.getElementById('rsAutostart');
+            if (!box) return;
+            try {
+                const r = await window.electronAPI?.getOsReadiness?.();
+                if (!r) return;
+                lastOsCmd = r.installCmd || '';
+                if (auto) auto.checked = !!r.autostart;
+                box.innerHTML = '';
+                (r.checks || []).forEach((c) => {
+                    const row = document.createElement('div');
+                    row.className = 'rs-box ' + (c.ok ? 'ok' : 'warn');
+                    row.style.cssText = 'margin:0;display:flex;align-items:center;justify-content:space-between;gap:10px';
+                    const txt = document.createElement('div');
+                    const title = document.createElement('strong'); title.textContent = (c.ok ? '\u2713 ' : '! ') + c.label;
+                    const d = document.createElement('div'); d.style.cssText = 'font-size:12px;color:var(--mut);margin-top:2px'; d.textContent = c.detail;
+                    txt.append(title, d);
+                    row.appendChild(txt);
+                    if (c.action) {
+                        const b = document.createElement('button');
+                        b.type = 'button'; b.className = 'info'; b.style.cssText = 'width:auto;margin:0;padding:6px 10px;font-size:11.5px;flex-shrink:0';
+                        b.textContent = c.actionLabel || 'Open';
+                        b.onclick = () => window.electronAPI?.openOsSettings?.(c.action);
+                        row.appendChild(b);
+                    }
+                    box.appendChild(row);
+                });
+            } catch (_) {}
+        }
+        async function toggleAutostart(on) {
+            const r = await window.electronAPI?.setAutostart?.(!!on);
+            setRsMsg('rsOsMsg', r && r.ok ? (r.autostart ? 'Will launch automatically at login.' : 'Autostart turned off.') : 'Could not update autostart setting.', r && r.ok ? 'ok' : 'err');
+        }
+        function copyInstallCmd() {
+            if (!lastOsCmd) return;
+            navigator.clipboard.writeText(lastOsCmd);
+            setRsMsg('rsOsMsg', 'Copied: ' + lastOsCmd, 'ok');
+        }
+        async function startQuickTunnelUi() {
+            setRsMsg('rsTunMsg', 'Starting Quick Tunnel…', '');
+            const r = await window.electronAPI?.startQuickTunnel?.();
+            if (r && r.info) netInfo = r.info;
+            paintRemoteBanner(); paintRemoteModal();
+            if (!r || !r.ok) return setRsMsg('rsTunMsg', (r && r.error) || 'Could not start Quick Tunnel', 'err');
+            setRsMsg('rsTunMsg', 'Waiting for Cloudflare temporary HTTPS URL…', '');
+        }
+        async function stopQuickTunnelUi() {
+            const r = await window.electronAPI?.stopQuickTunnel?.();
+            if (r && r.info) netInfo = r.info;
+            detectedIp = (netInfo.tunnel && netInfo.tunnel.hostname) ? 'https://' + netInfo.tunnel.hostname : (netInfo.lanIp || 'localhost');
+            paintRemoteBanner(); paintRemoteModal();
+            setRsMsg('rsTunMsg', 'Quick Tunnel stopped.', 'ok');
+        }
+        async function copyAppLink() {
+            const t = parsePairTarget(), orig = `${t.proto}://${t.authority}`;
+            const uri = `amni-connect://pair?origin=${encodeURIComponent(orig)}&code=${encodeURIComponent(roomId || '')}&name=${encodeURIComponent(netInfo.hostname || '')}`;
+            navigator.clipboard.writeText(uri);
+            log('App deep link copied: ' + uri, 'success');
+        }
+        window.electronAPI?.onNetworkUpdated?.((info) => {
+            if (!info) return;
+            const prevQt = (netInfo.quickTunnel && netInfo.quickTunnel.url) || '';
+            netInfo = info;
+            const nextQt = (netInfo.quickTunnel && netInfo.quickTunnel.url) || '';
+            if (nextQt && nextQt !== prevQt && !(netInfo.tunnel && netInfo.tunnel.hostname)) {
+                detectedIp = nextQt;
+                setPairHost(nextQt, false);
+                setRsMsg('rsTunMsg', 'Quick Tunnel live: ' + nextQt, 'ok');
+            }
+            paintRemoteBanner(); paintRemoteModal();
+        });
         async function openRemoteGuide(tab) {
             await refreshNetworkInfo(false);
-            switchRemoteTab(tab || (netInfo.tunnel && netInfo.tunnel.hostname ? 'tunnel' : 'tailscale'));
+            switchRemoteTab(tab || (netInfo.tunnel && netInfo.tunnel.hostname ? 'tunnel' : netInfo.platform === 'darwin' ? 'os' : 'tailscale'));
             const m = document.getElementById('remoteModal');
             m && m.classList.add('open');
         }
