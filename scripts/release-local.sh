@@ -9,12 +9,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PLATFORMS=all; PUBLISH=0
-for a in "$@"; do case "$a" in --publish) PUBLISH=1 ;; all|linux|windows) PLATFORMS=$a ;; *) echo "unknown arg $a" >&2; exit 2 ;; esac; done
+for a in "$@"; do case "$a" in --publish) PUBLISH=1 ;; all|linux|windows|mac) PLATFORMS=$a ;; *) echo "unknown arg $a" >&2; exit 2 ;; esac; done
 export CSC_IDENTITY_AUTO_DISCOVERY=false
 ver=$(node -p "require('./package.json').version")
 echo "Amni-Connect $ver ($PLATFORMS)"
 mkdir -p build
 npm ci
+if [ "$PLATFORMS" = mac ]; then
+  cargo build --release --manifest-path rust/Cargo.toml
+  install -m 755 rust/target/release/amni-control build/amni-control
+  node scripts/make-icon.js
+  if [ -n "${CSC_NAME:-}" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=true; fi
+  npx electron-builder --mac dmg --arm64 --publish never
+  ls -la dist | grep -E "Amni-Connect.*$ver" || true
+  exit 0
+fi
 if [ "$PLATFORMS" != windows ]; then
   cargo build --release --manifest-path rust/Cargo.toml
   install -m 755 rust/target/release/amni-control build/amni-control

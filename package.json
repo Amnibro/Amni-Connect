@@ -1,6 +1,6 @@
 {
   "name": "amni-connect",
-  "version": "1.6.23",
+  "version": "1.7.0",
   "description": "End-to-end encrypted Rust + Electron remote desktop",
   "main": "main.js",
   "scripts": {
@@ -41,6 +41,8 @@
       "!backups/**",
       "!docs/**",
       "!dist/**",
+      "!mobile/**",
+      "!helium/**",
       "!build/*.exe",
       "!build/amni-control"
     ],
@@ -64,7 +66,29 @@
       "uninstallDisplayName": "Amni-Connect"
     },
     "mac": {
-      "target": "dmg",
+      "category": "public.app-category.utilities",
+      "icon": "assets/icon-1024.png",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "scripts/entitlements.mac.plist",
+      "entitlementsInherit": "scripts/entitlements.mac.plist",
+      "artifactName": "Amni-Connect-${version}-${arch}.${ext}",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Amni-Connect optionally shares microphone audio during remote sessions.",
+        "NSScreenCaptureUsageDescription": "Amni-Connect captures your screen so your authorized device can view and control this Mac.",
+        "NSLocalNetworkUsageDescription": "Amni-Connect discovers and pairs with your devices over local Wi-Fi.",
+        "NSBonjourServices": [
+          "_amni-connect._tcp"
+        ]
+      },
       "extraResources": [
         {
           "from": "build/amni-control",

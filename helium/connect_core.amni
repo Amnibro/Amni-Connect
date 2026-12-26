@@ -1,0 +1,428 @@
+import ffi;
+fn read_in(p uint, n i32) byte[>..] {
+	var out byte[>..] = [];
+	if p != 0 && n > 0 { out.append(ffi::bytes(p, n as int)); }
+	out
+}
+fn is_ws(b byte) bool {
+	b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+fn is_alnum(b byte) bool {
+	(b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
+}
+fn to_lower_b(b byte) byte {
+	if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+}
+fn to_upper_b(b byte) byte {
+	if b >= 'a' && b <= 'z' { b - 32 } else { b }
+}
+fn hex_val(b byte) int {
+	if b >= '0' && b <= '9' { return (b - '0') as int; }
+	if b >= 'a' && b <= 'f' { return (b - 'a') as int + 10; }
+	if b >= 'A' && b <= 'F' { return (b - 'A') as int + 10; }
+	return -1;
+}
+fn hex_char(n int) byte {
+	if n < 10 { ('0' + n) as byte } else { ('a' + n - 10) as byte }
+}
+fn trim_ws(s const byte[:]) const byte[:] {
+	var a = 0;
+	var z = s.len;
+	while a < z && is_ws(s[a]) { a += 1; }
+	while z > a && is_ws(s[z - 1]) { z -= 1; }
+	return s[a..z];
+}
+fn pct_decode(s const byte[:]) byte[>..] {
+	var out byte[>..] = [];
+	var i = 0;
+	while i < s.len {
+		let b = s[i];
+		if b == '+' {
+			out.push(' ');
+		} else if b == '%' && i + 2 < s.len && hex_val(s[i + 1]) >= 0 && hex_val(s[i + 2]) >= 0 {
+			out.push((hex_val(s[i + 1]) * 16 + hex_val(s[i + 2])) as byte);
+			i += 2;
+		} else {
+			out.push(b);
+		}
+		i += 1;
+	}
+	out
+}
+fn pct_encode(s const byte[:]) byte[>..] {
+	var out byte[>..] = [];
+	for b in s {
+		if is_alnum(b) || b == '-' || b == '_' || b == '.' || b == '~' {
+			out.push(b);
+		} else {
+			out.push('%');
+			out.push(to_upper_b(hex_char((b / 16) as int)));
+			out.push(to_upper_b(hex_char((b % 16) as int)));
+		}
+	}
+	out
+}
+fn clean_field(s const byte[:]) byte[>..] {
+	var kept byte[>..] = [];
+	for b in s {
+		if b != '\t' && b != '\r' && b != '\n' { kept.push(b); }
+	}
+	var out byte[>..] = [];
+	out.append(trim_ws(kept));
+	out
+}
+fn starts_ci(s const byte[:], prefix const byte[:]) bool {
+	if s.len < prefix.len { return false; }
+	for i in prefix.len {
+		if to_lower_b(s[i]) != prefix[i] { return false; }
+	}
+	return true;
+}
+fn strip_to_authority(raw const byte[:]) int, const byte[:] {
+	let s = trim_ws(raw);
+	var kind = 0;
+	var start = 0;
+	if starts_ci(s, "http://") {
+		kind = 1;
+		start = 7;
+	} else if starts_ci(s, "https://") {
+		kind = 2;
+		start = 8;
+	} else if starts_ci(s, "ws://") {
+		kind = 1;
+		start = 5;
+	} else if starts_ci(s, "wss://") {
+		kind = 2;
+		start = 6;
+	} else if starts_ci(s, "amni-connect://") {
+		kind = 3;
+		start = 15;
+	}
+	var stop = start;
+	while stop < s.len && s[stop] != '/' && s[stop] != '?' && s[stop] != '#' { stop += 1; }
+	return kind, s[start..stop];
+}
+fn split_host_port(auth const byte[:]) byte[>..], int {
+	var colon = -1;
+	for b, i in auth {
+		if b == ':' { colon = i; }
+	}
+	var port = 0;
+	var host_len = auth.len;
+	let digits = auth.len - colon - 1;
+	if colon >= 0 && digits >= 1 && digits <= 5 {
+		var value = 0;
+		var good = true;
+		for i in (colon + 1)..auth.len {
+			let b = auth[i];
+			if b >= '0' && b <= '9' {
+				value = value * 10 + (b - '0') as int;
+			} else {
+				good = false;
+			}
+		}
+		if good && value >= 1 && value <= 65535 {
+			port = value;
+			host_len = colon;
+		}
+	}
+	var host byte[>..] = [];
+	for i in host_len { host.push(to_lower_b(auth[i])); }
+	return host, port;
+}
+fn parse_ipv4(h const byte[:]) bool, int, int, int, int {
+	var o int[4] = [0; 4];
+	var idx = 0;
+	var value = 0;
+	var digits = 0;
+	for b in h {
+		if b >= '0' && b <= '9' {
+			value = value * 10 + (b - '0') as int;
+			digits += 1;
+			if digits > 3 || value > 255 { return false, 0, 0, 0, 0; }
+		} else if b == '.' {
+			if digits == 0 || idx >= 3 { return false, 0, 0, 0, 0; }
+			o[idx] = value;
+			idx += 1;
+			value = 0;
+			digits = 0;
+		} else {
+			return false, 0, 0, 0, 0;
+		}
+	}
+	if idx != 3 || digits == 0 { return false, 0, 0, 0, 0; }
+	o[3] = value;
+	return true, o[0], o[1], o[2], o[3];
+}
+fn classify_host_str(h const byte[:]) int {
+	var l byte[>..] = [];
+	var any_valid = false;
+	for b in h {
+		if is_ws(b) || b == '/' { return 0; }
+		if is_alnum(b) { any_valid = true; }
+		l.push(to_lower_b(b));
+	}
+	if l.len == 0 || !any_valid { return 0; }
+	if l[0] == '.' { return 0; }
+	let ip, a, b, c, d = parse_ipv4(l);
+	if ip {
+		if a == 127 || a == 10 || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 172 && b >= 16 && b <= 31) { return 1; }
+		if a == 100 && b >= 64 && b <= 127 { return 2; }
+		return 4;
+	}
+	if l == "localhost" || ends_with(l, ".local") { return 1; }
+	if ends_with(l, ".ts.net") { return 2; }
+	if ends_with(l, ".trycloudflare.com") { return 3; }
+	return 4;
+}
+fn sanitize_code_str(raw const byte[:]) byte[>..] {
+	var out byte[>..] = [];
+	var in_ws = false;
+	for b in trim_ws(raw) {
+		if out.len >= 32 { break; }
+		if is_ws(b) {
+			if !in_ws { out.push('-'); }
+			in_ws = true;
+		} else {
+			in_ws = false;
+			let u = to_upper_b(b);
+			if (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == '-' { out.push(u); }
+		}
+	}
+	out
+}
+fn write_out(out_ptr uint, out_cap i32, data const byte[:]) i32 {
+	if out_ptr == 0 || out_cap <= 0 { return 0; }
+	let n = min(out_cap as int, data.len);
+	ffi::write(out_ptr, data[..n]);
+	return n as i32;
+}
+export fn ac_sanitize_room_code(in_ptr uint, in_len i32, out_ptr uint, out_cap i32) i32 {
+	let raw = read_in(in_ptr, in_len);
+	let code = sanitize_code_str(raw);
+	write_out(out_ptr, out_cap, code)
+}
+export fn ac_room_code_ok(in_ptr uint, in_len i32) i32 {
+	let raw = read_in(in_ptr, in_len);
+	let code = sanitize_code_str(raw);
+	if code.len >= 4 { 1 } else { 0 }
+}
+export fn ac_room_code_strong(in_ptr uint, in_len i32) i32 {
+	let raw = read_in(in_ptr, in_len);
+	let code = sanitize_code_str(raw);
+	if code.len >= 10 { 1 } else { 0 }
+}
+export fn ac_classify_host(in_ptr uint, in_len i32) i32 {
+	let raw = read_in(in_ptr, in_len);
+	let kind, auth = strip_to_authority(raw);
+	let host, port = split_host_port(auth);
+	classify_host_str(host) as i32
+}
+export fn ac_is_cleartext_allowed(in_ptr uint, in_len i32) i32 {
+	let class = ac_classify_host(in_ptr, in_len);
+	if class == 1 || class == 2 { 1 } else { 0 }
+}
+fn query_param(query const byte[:], key const byte[:]) byte[>..] {
+	var out byte[>..] = [];
+	var start = 0;
+	for i in query.len + 1 {
+		if i == query.len || query[i] == '&' {
+			let pair = query[start..i];
+			start = i + 1;
+			var eq = 0;
+			while eq < pair.len && pair[eq] != '=' { eq += 1; }
+			if eq == key.len && eq < pair.len {
+				var same = true;
+				for j in eq {
+					if to_lower_b(pair[j]) != to_lower_b(key[j]) { same = false; }
+				}
+				if same {
+					out.append(pct_decode(pair[(eq + 1)..pair.len]));
+					break;
+				}
+			}
+		}
+	}
+	out
+}
+fn canonical_origin(scheme_kind int, host const byte[:], port int) byte[>..] {
+	var out byte[>..] = [];
+	let class = classify_host_str(host);
+	if class != 0 {
+		let plain = scheme_kind == 1 || (scheme_kind == 0 && (class == 1 || class == 2));
+		if plain { out.append("http://"); } else { out.append("https://"); }
+		out.append(host);
+		var p = port;
+		if p == 0 && plain { p = 3389; }
+		if p != 0 && !(plain && p == 80) && !(!plain && p == 443) {
+			out.push(':');
+			format(out, p);
+		}
+	}
+	out
+}
+export fn ac_parse_pair_url(in_ptr uint, in_len i32, out_ptr uint, out_cap i32) i32 {
+	let raw = read_in(in_ptr, in_len);
+	let s = trim_ws(raw);
+	if s.len == 0 { return 0; }
+	var q_at = -1;
+	var hash = s.len;
+	for b, i in s {
+		if b == '#' {
+			hash = i;
+			break;
+		}
+		if b == '?' && q_at < 0 { q_at = i; }
+	}
+	let query = if q_at >= 0 { s[(q_at + 1)..hash] } else { s[0..0] };
+	let kind, auth = strip_to_authority(s);
+	var target byte[>..] = [];
+	var code byte[>..] = [];
+	var enroll byte[>..] = [];
+	var name byte[>..] = [];
+	if kind == 3 || ((kind == 1 || kind == 2) && q_at >= 0) {
+		code.append(query_param(query, "code"));
+		enroll.append(query_param(query, "enroll"));
+		name.append(query_param(query, "name"));
+		let host_param = query_param(query, "host");
+		if kind == 3 {
+			let origin_param = query_param(query, "origin");
+			if origin_param.len > 0 { target.append(origin_param); } else { target.append(host_param); }
+		} else {
+			let host_kind, host_auth = strip_to_authority(host_param);
+			if host_kind != 0 { target.append(host_param); } else { target.append(s); }
+		}
+	} else {
+		target.append(s);
+	}
+	let target_kind, target_auth = strip_to_authority(target);
+	let host, port = split_host_port(target_auth);
+	let class = classify_host_str(host);
+	if class == 0 { return 0; }
+	var out byte[>..] = [];
+	out.append(canonical_origin(target_kind, host, port));
+	out.push('\n');
+	out.append(sanitize_code_str(code));
+	out.push('\n');
+	out.append(clean_field(enroll));
+	out.push('\n');
+	out.append(clean_field(name));
+	out.push('\n');
+	out.push(('0' + class) as byte);
+	write_out(out_ptr, out_cap, out)
+}
+export fn ac_build_pair_uri(orig_ptr uint, orig_len i32, code_ptr uint, code_len i32, name_ptr uint, name_len i32, out_ptr uint, out_cap i32) i32 {
+	let orig = read_in(orig_ptr, orig_len);
+	let kind, auth = strip_to_authority(orig);
+	let host, port = split_host_port(auth);
+	let origin = canonical_origin(kind, host, port);
+	if origin.len == 0 { return 0; }
+	let code_raw = read_in(code_ptr, code_len);
+	let name_raw = read_in(name_ptr, name_len);
+	let name = clean_field(name_raw);
+	var out byte[>..] = [];
+	out.append("amni-connect://pair?origin=");
+	out.append(pct_encode(origin));
+	out.append("&code=");
+	out.append(sanitize_code_str(code_raw));
+	if name.len > 0 {
+		out.append("&name=");
+		out.append(pct_encode(name));
+	}
+	write_out(out_ptr, out_cap, out)
+}
+export fn ac_build_viewer_url(orig_ptr uint, orig_len i32, code_ptr uint, code_len i32, enroll_ptr uint, enroll_len i32, out_ptr uint, out_cap i32) i32 {
+	let orig = read_in(orig_ptr, orig_len);
+	let kind, auth = strip_to_authority(orig);
+	let host, port = split_host_port(auth);
+	let origin = canonical_origin(kind, host, port);
+	if origin.len == 0 { return 0; }
+	let origin_kind, authority = strip_to_authority(origin);
+	let code_raw = read_in(code_ptr, code_len);
+	let enroll_raw = read_in(enroll_ptr, enroll_len);
+	let enroll = clean_field(enroll_raw);
+	var out byte[>..] = [];
+	out.append(origin);
+	out.append("/viewer?host=");
+	out.append(pct_encode(authority));
+	out.append("&code=");
+	out.append(sanitize_code_str(code_raw));
+	if enroll.len > 0 {
+		out.append("&enroll=");
+		out.append(pct_encode(enroll));
+	}
+	write_out(out_ptr, out_cap, out)
+}
+export fn ac_pick_recommended_mode(has_lan i32, has_ts i32, has_tun i32, has_qt i32) i32 {
+	if has_tun != 0 { return 3; }
+	if has_ts != 0 { return 2; }
+	if has_qt != 0 { return 4; }
+	if has_lan != 0 { return 1; }
+	return 0;
+}
+fn first_field_differs(line const byte[:], key const byte[:]) bool {
+	var n = 0;
+	while n < line.len && line[n] != '\t' { n += 1; }
+	if n != key.len { return true; }
+	for i in n {
+		if to_lower_b(line[i]) != key[i] { return true; }
+	}
+	return false;
+}
+fn append_other_hosts(out byte[>..]&, list const byte[:], key const byte[:], max_lines int, used int) {
+	var count = used;
+	var start = 0;
+	for i in list.len + 1 {
+		if i == list.len || list[i] == '\n' {
+			var stop = i;
+			if stop > start && list[stop - 1] == '\r' { stop -= 1; }
+			let line = list[start..stop];
+			start = i + 1;
+			if line.len > 0 && count < max_lines && first_field_differs(line, key) {
+				if count > 0 { out.push('\n'); }
+				out.append(line);
+				count += 1;
+			}
+		}
+	}
+}
+export fn ac_upsert_host_tsv(list_ptr uint, list_len i32, name_ptr uint, name_len i32, orig_ptr uint, orig_len i32, code_ptr uint, code_len i32, mode_ptr uint, mode_len i32, out_ptr uint, out_cap i32) i32 {
+	let orig = read_in(orig_ptr, orig_len);
+	let kind, auth = strip_to_authority(orig);
+	let host, port = split_host_port(auth);
+	let origin = canonical_origin(kind, host, port);
+	if origin.len == 0 { return 0; }
+	let code_raw = read_in(code_ptr, code_len);
+	let name_raw = read_in(name_ptr, name_len);
+	let mode_raw = read_in(mode_ptr, mode_len);
+	let list = read_in(list_ptr, list_len);
+	var mode = clean_field(mode_raw);
+	if mode.len == 0 { mode.append("lan"); }
+	var key byte[>..] = [];
+	for b in origin { key.push(to_lower_b(b)); }
+	var out byte[>..] = [];
+	out.append(origin);
+	out.push('\t');
+	out.append(sanitize_code_str(code_raw));
+	out.push('\t');
+	out.append(clean_field(name_raw));
+	out.push('\t');
+	out.append(mode);
+	append_other_hosts(out, list, key, 27, 1);
+	write_out(out_ptr, out_cap, out)
+}
+export fn ac_remove_host_tsv(list_ptr uint, list_len i32, orig_ptr uint, orig_len i32, out_ptr uint, out_cap i32) i32 {
+	let orig = read_in(orig_ptr, orig_len);
+	let list = read_in(list_ptr, list_len);
+	let kind, auth = strip_to_authority(orig);
+	let host, port = split_host_port(auth);
+	var target = canonical_origin(kind, host, port);
+	if target.len == 0 {
+		for b in trim_ws(orig) { target.push(to_lower_b(b)); }
+	}
+	var out byte[>..] = [];
+	append_other_hosts(out, list, target, list.len + 1, 0);
+	write_out(out_ptr, out_cap, out)
+}
+fn main() {
+}

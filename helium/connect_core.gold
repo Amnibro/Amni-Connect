@@ -1,0 +1,47 @@
+use std
+use ffi
+into connect_core.amni
+lang amni
+Pure Helium core library for Amni-Connect mobile and desktop pairing, strict transport classification, URL parsing, room code sanitization, recommended off-LAN mode selection, and saved computer list management. Every exported `ac_` function MUST be declared with `export fn` so `hc --c` emits its exact C symbol name without dead-code elimination, reads input byte slices via `ffi::bytes` when pointer is nonzero and length is positive, and writes UTF-8 output bytes via `ffi::write` clamped to `out_cap` when pointer is nonzero and capacity is positive, returning the written byte count as a 32-bit integer (or 0 on invalid input). No hardcoded cloud server URL exists anywhere in this module.
+
+Helper `is_ws(b)` returns true for ASCII space, tab, carriage return, or newline. Helper `is_alnum(b)` returns true for ASCII digits, uppercase letters, and lowercase letters. Helper `to_lower_b(b)` lowercases ASCII uppercase letters. Helper `to_upper_b(b)` uppercases ASCII lowercase letters. Helper `hex_val(b)` returns 0 through 15 for ASCII hex digits or minus 1 otherwise. Helper `hex_char(n)` returns lowercase ASCII hex digit for 0 through 15.
+
+Helper `pct_decode(s)` percent-decodes a byte slice turning plus into space and percent-XX into the decoded byte when both hex digits are valid, leaving invalid sequences literal. Helper `pct_encode(s)` percent-encodes any byte except unreserved ASCII letters, digits, hyphen, underscore, dot, and tilde as uppercase percent-XX. Helper `clean_field(s)` replaces tab, carriage return, and newline bytes with nothing and trims outer whitespace.
+
+Helper `strip_to_authority(raw)` trims whitespace, accepts optional scheme `http://`, `https://`, `ws://`, `wss://`, or `amni-connect://`, detects explicit scheme kind (0 none, 1 http, 2 https, 3 amni-connect), cuts at the first slash, question mark, or hash, and yields the scheme kind and authority string. Helper `split_host_port(auth)` splits authority on the last colon when everything after it is 1 to 5 ASCII digits and the parsed port is 1 through 65535, yielding lowercase host and port integer (0 if omitted).
+
+Helper `parse_ipv4(h)` parses a strict dotted-quad IPv4 string (four decimal octets 0 through 255 separated by dots with no empty parts) returning ok and the four octets.
+
+Helper `classify_host_str(h)` returns 0 for empty or invalid host (contains whitespace or slash or starts with dot or has no valid characters), 1 for private LAN or loopback or mDNS (`localhost`, `127.*`, `10.*`, `192.168.*`, `169.254.*`, `172.16.*` through `172.31.*`, or suffix `.local`), 2 for Tailscale (`100.64.*` through `100.127.*` or suffix `.ts.net`), 3 for Cloudflare Quick Tunnel (suffix `.trycloudflare.com`), and 4 for any other valid host.
+
+Helper `sanitize_code_str(raw)` trims whitespace, uppercases ASCII letters, turns each whitespace run into a single hyphen, keeps only uppercase ASCII letters, digits, and hyphens, and truncates to at most 32 bytes.
+
+Helper `write_out(out_ptr, out_cap, data)` returns 0 when `out_ptr` is zero or `out_cap` is not positive, else copies up to `out_cap` bytes of `data` to `out_ptr` using `ffi::write` and returns the copied byte count as a 32-bit integer.
+
+C-ABI `export fn ac_sanitize_room_code(in_ptr, in_len, out_ptr, out_cap)` takes two unsigned 64-bit pointers paired with 32-bit lengths/capacity, sanitizes the input room code with `sanitize_code_str`, and writes it with `write_out`.
+
+C-ABI `export fn ac_room_code_ok(in_ptr, in_len)` returns 1 when the sanitized room code length is at least 4, else 0.
+
+C-ABI `export fn ac_room_code_strong(in_ptr, in_len)` returns 1 when the sanitized room code length is at least 10, else 0.
+
+C-ABI `export fn ac_classify_host(in_ptr, in_len)` strips optional scheme, path, query, and port from input and returns `classify_host_str` as a 32-bit integer.
+
+C-ABI `export fn ac_is_cleartext_allowed(in_ptr, in_len)` returns 1 when `ac_classify_host` returns 1 or 2, else 0.
+
+Helper `query_param(query, key)` scans ampersand-separated `k=v` pairs in `query`, matching `key` case-insensitively, and returns the percent-decoded value or empty bytes.
+
+Helper `canonical_origin(scheme_kind, host, port)` returns empty bytes when host class is 0; otherwise uses `http` when `scheme_kind` is 1, `https` when `scheme_kind` is 2, `http` when `scheme_kind` is 0 and host class is 1 or 2, else `https`. Uses explicit port when nonzero, omits port for http 80 and https 443, and defaults port to 3389 for http when omitted. Formats `proto://host` or `proto://host:port`.
+
+C-ABI `export fn ac_parse_pair_url(in_ptr, in_len, out_ptr, out_cap)` parses `amni-connect://pair?...`, `http://.../viewer?...`, `https://.../viewer?...`, or bare `host`, `host:port`, or Tailscale IP. When input starts with `amni-connect://`, read query parameters `origin`, `host`, `code`, `enroll`, and `name`, preferring `origin` over `host` for the target address. For `http://` or `https://` URLs with a query string, read `code`, `enroll`, `name`, and `host`, using the URL's own scheme and authority as the target origin unless `host` carries an explicit scheme. Compute host class from the resolved origin's host, return 0 if class is 0, else write five newline-separated lines (`origin`, sanitized `code`, cleaned `enroll`, cleaned `name`, and host class digit) via `write_out`.
+
+C-ABI `export fn ac_build_pair_uri(orig_ptr, orig_len, code_ptr, code_len, name_ptr, name_len, out_ptr, out_cap)` parses origin through `strip_to_authority`, `split_host_port`, and `canonical_origin`, returning 0 when invalid. Builds `amni-connect://pair?origin=` plus percent-encoded origin, `&code=` plus sanitized code, and when cleaned name is nonempty appends `&name=` plus percent-encoded name. Writes via `write_out`.
+
+C-ABI `export fn ac_build_viewer_url(orig_ptr, orig_len, code_ptr, code_len, enroll_ptr, enroll_len, out_ptr, out_cap)` parses origin through `strip_to_authority`, `split_host_port`, and `canonical_origin`, returning 0 when invalid. Extracts the authority (host or host:port for non-default port). Builds `<origin>/viewer?host=` plus percent-encoded authority, `&code=` plus sanitized code, and when cleaned enroll token is nonempty appends `&enroll=` plus percent-encoded token. Writes via `write_out`.
+
+C-ABI `export fn ac_pick_recommended_mode(has_lan, has_ts, has_tun, has_qt)` takes four 32-bit integers and returns 3 when `has_tun` is nonzero, else 2 when `has_ts` is nonzero, else 4 when `has_qt` is nonzero, else 1 when `has_lan` is nonzero, else 0.
+
+C-ABI `export fn ac_upsert_host_tsv(list_ptr, list_len, name_ptr, name_len, orig_ptr, orig_len, code_ptr, code_len, mode_ptr, mode_len, out_ptr, out_cap)` reads an existing newline-separated TSV host list where each line is `origin\tcode\tname\tmode`, normalizes the incoming origin via `strip_to_authority`, `split_host_port`, and `canonical_origin` (returning 0 if invalid), sanitizes incoming code, cleans incoming name and mode (defaulting mode to `lan` when empty), puts the incoming entry first, appends all existing non-empty lines whose lowercased first tab-separated field differs from the new lowercased origin up to 27 total lines, and writes the joined result (no trailing newline required or single newline between lines) via `write_out`.
+
+C-ABI `export fn ac_remove_host_tsv(list_ptr, list_len, orig_ptr, orig_len, out_ptr, out_cap)` normalizes the target origin (falling back to lowercased trimmed raw input if canonical origin is empty), keeps every non-empty line in the existing TSV list whose lowercased first tab-separated field differs from the target origin, joins kept lines with newlines, and writes via `write_out`.
+
+Program entry point `main` returns nothing and performs no work so the library can compile as a C module with `-Dmain=amni_he_stub_main`.

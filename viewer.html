@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0B0D10">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.png">
 <title>Amni-Connect Viewer</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -129,6 +133,8 @@ button.danger{background:transparent;color:var(--bad);border:1px solid color-mix
     <label>Room Code</label>
     <input id="code-input" type="text" placeholder="Room code" maxlength="32" style="text-transform:uppercase;letter-spacing:4px;font-size:22px;font-family:monospace" autocorrect="off" autocapitalize="characters">
     <button onclick="connect()">Connect</button>
+    <div id="saved-pcs" style="display:none;flex-direction:column;gap:6px;margin-top:4px;border-top:1px solid var(--line);padding-top:10px"></div>
+    <button id="open-app-btn" type="button" onclick="openNativeApp()" style="display:none;background:transparent;color:var(--brand-soft);border:1px solid var(--line2);padding:10px;font-size:12.5px">Open in Amni-Connect App</button>
     <div style="font-size:11.5px;line-height:1.5;color:var(--mut)">Same Wi-Fi: enter host LAN IP. Away from home: enter your Tailscale <code>100.x</code> IP, Cloudflare Tunnel <code>https://</code> URL, or DDNS address (paste a full invite link to auto-fill).</div>
   </div>
 </div>
@@ -177,6 +183,8 @@ button.danger{background:transparent;color:var(--bad);border:1px solid color-mix
   </div>
   <input type="file" id="file-input" style="display:none" onchange="uploadFile(this.files[0])">
   <div id="toolbar">
+    <button id="home-btn" onclick="goNativeHome()" style="display:none">PCs</button>
+    <button id="rot-btn" onclick="toggleNativeOrient()" style="display:none">Rotate</button>
     <button id="mode-btn" onclick="toggleMode()">&#128433; Touch</button>
     <button id="zoom-out" onclick="zoom(1/1.25)" style="background:#3b82f6;flex:0.5">&#128269;-</button>
     <button id="zoom-in" onclick="zoom(1.25)" style="background:#3b82f6;flex:0.5">&#128269;+</button>
@@ -534,6 +542,9 @@ function connect() {
   socket.on('connect_error', () => setStatus('Cannot reach host — check IP and ensure server is running'));
   socket.on('room-joined', (id) => {
     roomId = id;
+    savePc(origin, id, urlParams.get('name') || '');
+    nativeCall('onSessionState', 'live');
+    nativeCall('setKeepAwake', true);
     setStatus(`Joined room ${id} — waiting for stream\u2026`);
     document.getElementById('connect-screen').style.display = 'none';
     document.getElementById('viewer-screen').style.display = 'block';
@@ -1420,11 +1431,53 @@ function toggleVoice() {
 function disconnect(msg) {
   wantStay = false;
   pc?.close(); socket?.disconnect(); stopViewerStats();
+  nativeCall('onSessionState', 'idle');
+  nativeCall('setKeepAwake', false);
   document.getElementById('viewer-screen').style.display = 'none';
   document.getElementById('connect-screen').style.display = 'flex';
+  paintSavedPcs();
   setStatus(msg || 'Disconnected');
   paintLinkChips();
 }
+function nativeCall(name, arg) {
+  try {
+    if (window.AmniNative && typeof window.AmniNative[name] === 'function') return window.AmniNative[name](arg);
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[name]) return window.webkit.messageHandlers[name].postMessage(arg == null ? '' : arg);
+  } catch (_) {}
+}
+const hasNative = () => !!(window.AmniNative || (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.onSessionState));
+function goNativeHome() { disconnect('Disconnected'); nativeCall('closeViewer', ''); }
+function toggleNativeOrient() { nativeCall('toggleOrientation', ''); }
+function openNativeApp() {
+  const h = (document.getElementById('host-input')?.value || location.origin).trim(), c = (document.getElementById('code-input')?.value || '').trim().toUpperCase();
+  location.href = `amni-connect://pair?host=${encodeURIComponent(h)}&code=${encodeURIComponent(c)}`;
+}
+function readSavedPcs() { try { return JSON.parse(localStorage.getItem('amni-saved-pcs') || '[]').filter(x => x && x.origin); } catch (_) { return []; } }
+function savePc(origin, code, name) {
+  const clean = String(origin || '').replace(/\/+$/, ''), label = String(name || clean.replace(/^https?:\/\//i, '')).slice(0, 48);
+  const next = [{ origin: clean, code: String(code || ''), name: label, ts: Date.now() }, ...readSavedPcs().filter(x => x.origin !== clean)].slice(0, 12);
+  try { localStorage.setItem('amni-saved-pcs', JSON.stringify(next)); } catch (_) {}
+}
+function paintSavedPcs() {
+  const box = document.getElementById('saved-pcs');
+  if (!box) return;
+  const list = readSavedPcs();
+  box.style.display = list.length ? 'flex' : 'none';
+  box.innerHTML = '';
+  list.forEach((p) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.style.cssText = 'text-align:left;padding:9px 12px;background:var(--sunk);color:var(--ink);border:1px solid var(--line2);font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px';
+    const l = document.createElement('span'); l.textContent = p.name || p.origin; l.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    const r = document.createElement('span'); r.textContent = p.code || 'connect'; r.style.cssText = 'font-family:var(--mono);font-size:11px;color:var(--you)';
+    b.append(l, r);
+    b.onclick = () => { document.getElementById('host-input').value = p.origin; document.getElementById('code-input').value = p.code || ''; connect(); };
+    box.appendChild(b);
+  });
+}
+paintSavedPcs();
+hasNative() ? (document.getElementById('home-btn').style.display = '', document.getElementById('rot-btn').style.display = '') : (document.getElementById('open-app-btn').style.display = '');
+'serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 function toggleMode() {
   touchMode = touchMode === 'touch' ? 'trackpad' : 'touch';

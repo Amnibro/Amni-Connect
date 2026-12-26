@@ -27,5 +27,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveTunnel: (cfg) => ipcRenderer.invoke('save-tunnel', cfg),
   clearTunnel: () => ipcRenderer.invoke('clear-tunnel'),
   saveRemoteTurn: (cfg) => ipcRenderer.invoke('save-remote-turn', cfg),
-  openExternal: (url) => ipcRenderer.invoke('open-external', url)
+  openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  getOsReadiness: () => ipcRenderer.invoke('get-os-readiness'),
+  setAutostart: (on) => ipcRenderer.invoke('set-autostart', on),
+  openOsSettings: (target) => ipcRenderer.invoke('open-os-settings', target),
+  startQuickTunnel: () => ipcRenderer.invoke('start-quick-tunnel'),
+  stopQuickTunnel: () => ipcRenderer.invoke('stop-quick-tunnel'),
+  onNetworkUpdated: (callback) => ipcRenderer.on('network-updated', (_, info) => callback(info))
 });
